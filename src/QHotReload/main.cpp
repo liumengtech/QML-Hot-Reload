@@ -11,6 +11,10 @@
 #include <qqmlcontext.h>
 #include <qdir.h>
 #include <qdiriterator.h>
+#ifdef Q_OS_LINUX
+#    include <QFileSystemWatcher>
+#    include <QSet>
+#endif
 #if (QT_VERSION_MAJOR == 5)
 #    include <qtextcodec.h>
 #endif
@@ -43,6 +47,20 @@ public:
         while (it.hasNext()) {
             qrcFiles_.append(it.next());
         }
+#ifdef Q_OS_LINUX
+        // Qt delivers inotify events on the GUI thread, including atomic saves.
+        connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
+            if (path.endsWith(".qrc", Qt::CaseInsensitive) && QFileInfo::exists(path)) {
+                qrcFiles_.append(path);
+            }
+            tmr_.start();
+        });
+        connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
+            refreshWatches_ = true;
+            tmr_.start();
+        });
+        refreshWatches();
+#endif
     }
 
 signals:
@@ -51,6 +69,11 @@ signals:
 public slots:
     void onNotifyFileChanged()
     {
+#ifdef Q_OS_LINUX
+        if (refreshWatches_) {
+            refreshWatches();
+        }
+#endif
         qrcFiles_.removeDuplicates();
         for (const auto& qrc : qrcFiles_) {
             onReloadRcc(qrc);
@@ -60,6 +83,42 @@ public slots:
     }
 
 private:
+#ifdef Q_OS_LINUX
+    QFileSystemWatcher watcher_;
+    bool refreshWatches_ = false;
+
+    void refreshWatches()
+    {
+        refreshWatches_ = false;
+        QSet<QString> watched;
+        for (const auto& path : watcher_.files() + watcher_.directories()) {
+            watched.insert(path);
+        }
+        QStringList missing;
+        const auto root = QDir::currentPath();
+        if (!watched.contains(root)) {
+            missing.append(root);
+        }
+        QDirIterator it(root, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const auto path = it.next();
+            if (!watched.contains(path)) {
+                missing.append(path);
+                if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
+                    qrcFiles_.append(path);
+                }
+            }
+        }
+        if (!missing.isEmpty()) {
+            const auto failed = watcher_.addPaths(missing);
+            if (!failed.isEmpty()) {
+                qWarning() << "Unable to watch paths:" << failed;
+            }
+        }
+    }
+#endif
+
     virtual void handleFileAction(FW::WatchID watchid, const FW::String& dir,
                                   const FW::String& filename, FW::Action action) override
     {
@@ -76,7 +135,6 @@ private:
     {
         const auto rccPath = QString("%1/%2").arg(QDir::tempPath()).arg(qApp->applicationName());
         const auto rccName = QString("%1.rcc").arg(QFileInfo(qrcName).baseName());
-        const auto cmd = QString("rcc -binary %1 -o %2/%3").arg(qrcName).arg(rccPath).arg(rccName);
         if (QDir dir(rccPath); !dir.exists()) {
             if (!dir.mkpath(rccPath)) {
                 qDebug() << "onReloadRcc mkpath(" << rccPath << ") failed...";
@@ -86,14 +144,14 @@ private:
 
         const auto rccFilename = QString("%1/%2").arg(rccPath).arg(rccName);
         QResource::unregisterResource(rccFilename);
-        const auto code = QProcess::execute(cmd);
+        const auto code = QProcess::execute("rcc", {"-binary", qrcName, "-o", rccFilename});
         if (code == 0) {
             if (!QResource::registerResource(rccFilename)) {
                 qDebug() << "onReloadRcc registerResource(" << rccFilename << ") failed...";
             }
         }
         else {
-            qDebug() << "onReloadRcc execute(" << cmd << ") code:" << code;
+            qDebug() << "onReloadRcc execute(" << qrcName << ") code:" << code;
         }
     }
 
@@ -307,9 +365,11 @@ int main(int argc, char* argv[])
 
     QQmlApplicationEngine engine;
 
-    FW::FileWatcher       fileWatcher;
     FileWatchListenerImpl fileWatchListener(conf.qmlRootPath, conf.qmlMainFile);
+#ifndef Q_OS_LINUX
+    FW::FileWatcher fileWatcher;
     fileWatcher.addWatch(conf.qmlRootPath.toStdString(), &fileWatchListener, true);
+#endif
     engine.rootContext()->setContextProperty("fileWatchListener", &fileWatchListener);
 
     QObject::connect(&fileWatchListener, &FileWatchListenerImpl::fileChanged, [&engine]() {

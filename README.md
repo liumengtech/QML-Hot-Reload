@@ -14,7 +14,7 @@
 
 # 常见问题
 - 不同使用场景下该如何选择下载？
-[下载链接](https://github.com/Mrliu88888888/QML-Hot-Reload/releases/tag/v1.1.0)
+[Windows 安装包 v1.1.0](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.0) · [Linux 源码 v1.1.1](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.1)
 ```txt
 1. QHotReload-QT版本.exe
    如果你已经安装了Qt开发环境，只需下载与你Qt版本匹配的可执行文件，并将其拷贝到Qt的bin目录下即可使用。
@@ -44,3 +44,16 @@ https://blog.csdn.net/u014037733/article/details/133082740
 # 致谢
 * [qhot](https://github.com/patrickelectric/qhot)
 * [RuntimeCompiledCPlusPlus](https://github.com/RuntimeCompiledCPlusPlus/RuntimeCompiledCPlusPlus)
+
+## Linux 构建与验证
+
+已验证 Qt 5.15.15。需要 C++17、CMake 3.29 以上、Ninja、Qt Base 和 Qt Declarative 开发包，以及 Qt Quick、Window 和 Controls 2 运行模块。确保 `qmake` 和 `rcc` 在 PATH 中且来自同一 Qt 版本。启用测试时还需要 GoogleTest 和 Bash。
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/QHotReload/QHotReload-* /absolute/path/main.qml
+```
+
+默认监听入口文件所在目录及子目录。可在入口文件后传入项目根目录的绝对路径。建议只监听 QML 源码目录，避免构建产物触发刷新。Linux 下不递归跟随符号链接。

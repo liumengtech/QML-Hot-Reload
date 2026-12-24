@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -eu
+
+tmp=$(mktemp -d)
+mkdir "$tmp/qml"
+main="$tmp/qml/main.qml"
+log="$tmp/output.log"
+cleanup() {
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+    rm -rf -- "$tmp"
+}
+
+write_qml() {
+    printf 'import QtQuick 2.5\nRectangle { Component.onCompleted: console.log("%s") }\n' "$1" > "$main"
+}
+
+wait_for_load() {
+    for ((i=0; i<60; i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        if grep -Fq "$1" "$log"; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    echo "Expected $1 from the same application process" >&2
+    cat "$log" >&2
+    return 1
+}
+
+write_qml first_load
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" "$main" > "$log" 2>&1 &
+pid=$!
+trap cleanup EXIT
+wait_for_load first_load
+write_qml reloaded_after_edit
+wait_for_load reloaded_after_edit
+
+mkdir "$tmp/qml/components"
+component="$tmp/qml/components/Label.qml"
+echo 'import QtQuick 2.5; Item { Component.onCompleted: console.log("nested_loaded") }' > "$component"
+printf 'import QtQuick 2.5\nimport "components" as Local\nLocal.Label {}\n' > "$main"
+wait_for_load nested_loaded
+sed 's/nested_loaded/atomic_save/' "$component" > "$tmp/replacement"
+mv "$tmp/replacement" "$component"
+wait_for_load atomic_save
+echo 'import QtQuick 2.5; Item { Component.onCompleted: console.log("nested_edited") }' > "$component"
+wait_for_load nested_edited
