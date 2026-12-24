@@ -4,7 +4,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-add_executable(${PROJECT_NAME} "main.cpp" "ResourceReloadManager.h" "qml.qrc" "res.qrc")
+add_executable(${PROJECT_NAME} "main.cpp" "ResourceReloadManager.h" "QrcDependencyIndex.h" "qml.qrc" "res.qrc")
 if(WIN32)
 	target_sources(${PROJECT_NAME} PRIVATE "res/Top.rc")
 endif()

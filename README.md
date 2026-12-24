@@ -65,4 +65,7 @@ ctest --test-dir build --output-on-failure
 `invalid_save_recovery` 验证启动时 QML 无效不退出、编辑错误时保留最后一个有效的 Item 或 Window，修复后自动切换且释放旧对象。
 
 编辑过程中遇到语法错误，控制台会输出原始 QML 诊断以及是否保留上次预览；不必重启程序，修复后保存即可继续。
+`qrc_dependency_reload` 验证 QRC 不变时图片/共享数据直接修改、原子替换、删除/恢复仅重编受影响资源。
+Linux 还会明确监听 QRC 引用的项目外文件及其最近已存在的父目录；其他平台继续在项目目录范围内监听。开发时若 QML Image 使用固定 URL，建议设 `cache: false` 避免 Qt 的图片缓存遮挡资源更新。
+
 Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows 安装包构建与 GUI 验证仍需单独完成。

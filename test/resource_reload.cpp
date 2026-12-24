@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include "ResourceReloadManager.h"
+#include "QrcDependencyIndex.h"
 
 static bool writeFile(const QString& path, const QByteArray& data)
 {
@@ -75,6 +76,39 @@ int main(int argc, char** argv)
         return 1;
     if (!check(!QFile::exists(":/first/data.txt") && readFile(":/second/data.txt") == "other",
                "deletion does not affect another QRC")) return 1;
+
+    // Parse XML text, not resource aliases, including a missing referenced
+    // file and an escaped path. A partial QRC save preserves the last map.
+    const auto indexFirst = dir.filePath("first folder/index.qrc");
+    const auto indexSecond = dir.filePath("second folder/index.qrc");
+    const auto missing = dir.filePath("missing & file.txt");
+    const auto ne = dir.filePath("second folder/new.txt");
+    QrcDependencyIndex index;
+    const auto relative = QByteArray(
+        "<RCC><qresource prefix=\"/a\"><file alias=\"alias.txt\">../missing &amp; file.txt</file></qresource></RCC>");
+    const auto absolute = QByteArray(
+        "<RCC><qresource><file alias=\"different\">")
+        + missing.toHtmlEscaped().toUtf8() + "</file></qresource></RCC>";
+    if (!check(writeFile(indexFirst, relative) && writeFile(indexSecond, absolute)
+                   && index.updateSource(indexFirst) && index.updateSource(indexSecond),
+               "parse QRC aliases and absent path")) return 1;
+    if (!check(index.sourcesForFile(missing).size() == 2
+                   && !index.files().contains(dir.filePath("alias.txt")),
+               "relative and absolute aliases track actual file")) return 1;
+    if (!check(writeFile(missing, "now exists"), "create previously missing dependency")) return 1;
+    if (!check(index.changedSources().size() == 2 && index.changedSources().isEmpty(),
+               "restore marks both owners exactly once")) return 1;
+    if (!check(writeFile(indexFirst, "<RCC>") && !index.updateSource(indexFirst)
+                   && index.sourcesForFile(missing).size() == 2,
+               "malformed QRC preserves previously parsed dependencies")) return 1;
+    if (!check(writeFile(indexSecond, "<RCC><qresource><file>new.txt</file></qresource></RCC>")
+                   && index.updateSource(indexSecond)
+                   && index.sourcesForFile(missing).size() == 1
+                   && index.sourcesForFile(ne).contains(indexSecond),
+               "successful QRC edit replaces stale dependency links")) return 1;
+    if (!check(QFile::remove(indexFirst) && index.updateSource(indexFirst)
+                   && index.sourcesForFile(missing).isEmpty(),
+               "deleted QRC removes its dependency map")) return 1;
 
     qInfo() << "resource reload regression passed";
     return 0;

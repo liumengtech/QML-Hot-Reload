@@ -23,6 +23,7 @@
 #include <qtimer.h>
 #include <qprocess.h>
 #include <qdebug.h>
+#include "QrcDependencyIndex.h"
 #include "ResourceReloadManager.h"
 #include "SimpleFileWatcher/FileWatcher.h"
 #include "QHotReload/config/config.h"
@@ -51,10 +52,7 @@ public:
 #ifdef Q_OS_LINUX
         // Qt delivers inotify events on the GUI thread, including atomic saves.
         connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
-            if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
-                qrcFiles_.append(path);
-            }
-            tmr_.start();
+            queueChangedPath(path);
         });
         connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
             refreshWatches_ = true;
@@ -75,25 +73,96 @@ public slots:
             refreshWatches();
         }
 #endif
+        // Detect missing/recreated dependencies, even if Qt dropped the
+        // corresponding file watch before a notification was delivered.
+        qrcFiles_.append(dependencies_.changedSources());
+
         // A directory deletion can remove watched files before a file event is
-        // delivered. Retire their existing RCC registrations as well.
-        for (const auto& source : resources_.sources()) {
+        // delivered. Retire existing registrations and cached dependency maps.
+        for (const auto& source : resources_.sources() + dependencies_.sources()) {
             if (!QFileInfo::exists(source)) {
                 qrcFiles_.append(source);
             }
         }
         qrcFiles_.removeDuplicates();
         for (const auto& qrc : qrcFiles_) {
+            // Parse before trying rcc, so missing assets are watched even
+            // when this generation cannot yet be compiled.
+            dependencies_.updateSource(qrc);
             resources_.reload(qrc);
         }
         qrcFiles_.clear();
+#ifdef Q_OS_LINUX
+        syncDependencyWatches();
+#endif
         emit fileChanged(qmlMainFile_);
+    }
+
+private slots:
+    void queueChangedPath(const QString& changedPath)
+    {
+        const auto path = QrcDependencyIndex::absolutePath(changedPath);
+        if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
+            qrcFiles_.append(path);
+        }
+        qrcFiles_.append(dependencies_.sourcesForFile(path));
+        tmr_.start();
     }
 
 private:
 #ifdef Q_OS_LINUX
     QFileSystemWatcher watcher_;
     bool refreshWatches_ = false;
+    QSet<QString> explicitDependencyWatches_;
+
+    // The regular recursive watcher covers the project. Add only explicitly
+    // referenced files (which can be absolute or outside the project), plus
+    // their nearest existing parent directories for deletion/atomic restores.
+    void syncDependencyWatches()
+    {
+        QSet<QString> desired;
+        for (const auto& file : dependencies_.files()) {
+            if (QFileInfo(file).isFile()) {
+                desired.insert(file);
+            }
+            QDir parent(QFileInfo(file).absolutePath());
+            while (!parent.exists()) {
+                const auto before = parent.absolutePath();
+                parent.setPath(QDir::cleanPath(before + "/.."));
+                if (parent.absolutePath() == before) {
+                    break;
+                }
+            }
+            if (parent.exists()) {
+                desired.insert(parent.absolutePath());
+            }
+        }
+
+        QSet<QString> watched;
+        for (const auto& path : watcher_.files() + watcher_.directories()) {
+            watched.insert(path);
+        }
+        const auto stale = explicitDependencyWatches_ - desired;
+        const auto stillWatched = stale & watched;
+        if (!stillWatched.isEmpty()) {
+            watcher_.removePaths(stillWatched.values());
+            watched.subtract(stillWatched);
+        }
+        explicitDependencyWatches_.subtract(stale);
+
+        const auto missing = desired - watched;
+        if (!missing.isEmpty()) {
+            const auto failed = watcher_.addPaths(missing.values());
+            for (const auto& path : missing) {
+                if (!failed.contains(path)) {
+                    explicitDependencyWatches_.insert(path);
+                }
+            }
+            if (!failed.isEmpty()) {
+                qWarning() << "Unable to watch QRC dependencies:" << failed;
+            }
+        }
+    }
 
     void refreshWatches()
     {
@@ -102,6 +171,15 @@ private:
         for (const auto& path : watcher_.files() + watcher_.directories()) {
             watched.insert(path);
         }
+        // Qt removes its file watch when an editor replaces the inode. If
+        // the replacement preserves timestamp/size, the lost watch itself
+        // still tells us which QRCs must be rebuilt.
+        for (const auto& path : dependencies_.files()) {
+            if (QFileInfo(path).isFile() && !watched.contains(path)) {
+                qrcFiles_.append(dependencies_.sourcesForFile(path));
+            }
+        }
+
         QStringList missing;
         const auto root = QDir::currentPath();
         if (!watched.contains(root)) {
@@ -133,13 +211,15 @@ private:
         Q_UNUSED(watchid);
         Q_UNUSED(action);
 
-        if (QFileInfo(filename.c_str()).suffix().compare("qrc", Qt::CaseInsensitive) == 0) {
-            qrcFiles_.append(QString("%1/%2").arg(dir.c_str()).arg(filename.c_str()));
-        }
-        tmr_.start();
+        // Some native watcher backends deliver events on a worker thread.
+        // Keep dependency indexing and the debounce timer on the GUI thread.
+        const auto path = QString("%1/%2").arg(dir.c_str()).arg(filename.c_str());
+        QMetaObject::invokeMethod(this, "queueChangedPath", Qt::QueuedConnection,
+                                  Q_ARG(QString, path));
     }
 
     ResourceReloadManager resources_;
+    QrcDependencyIndex dependencies_;
 
     QTimer        tmr_;
     QStringList   qrcFiles_;

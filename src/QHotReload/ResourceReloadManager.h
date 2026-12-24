@@ -73,6 +73,7 @@ public:
         if (!previous.isEmpty()) {
             retire(previous);
         }
+        qDebug() << "[QHotReload] RCC updated:" << key;
         return true;
     }
 
