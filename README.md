@@ -68,7 +68,7 @@ ctest --test-dir build --output-on-failure
 `qrc_dependency_reload` 验证 QRC 不变时图片/共享数据直接修改、原子替换、删除/恢复仅重编受影响资源。
 Linux 还会明确监听 QRC 引用的项目外文件及其最近已存在的父目录；其他平台继续在项目目录范围内监听。开发时若 QML Image 使用固定 URL，建议设 `cache: false` 避免 Qt 的图片缓存遮挡资源更新。
 
-Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows 安装包构建与 GUI 验证仍需单独完成。
+Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows CI 见下方。
 
 ### 大项目文件监听
 
@@ -85,3 +85,17 @@ $env:QHOTRELOAD_IGNORE_DIRS = '.git;build;dist'
 ```
 
 在支持设置空环境变量的 shell 中，空字符串可关闭这些名称规则。原有的不递归跟随符号链接及隐藏目录行为不变。`watch_exclusions` 回归测试验证忽略目录不触发预览、显式依赖仍更新、新目录/原子保存/目录重命名和恢复仍然工作。
+
+### Windows 构建与打包验证
+
+在 Visual Studio x64 开发者命令环境中选择 Qt 5.15.2 或 Qt 6.5.3 的 `msvc2019_64` SDK（将其 `bin` 加至 PATH），使用 CMake 3.29+、Ninja 和 NSIS 3.03+：
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+cpack --config build/CPackConfig.cmake -G ZIP -C Release
+cpack --config build/CPackConfig.cmake -G NSIS64 -C Release
+```
+
+Windows CI 独立检查两个 Qt 版本，分别生成 ZIP 和 NSIS64 安装包，并在临时移除 Qt SDK 的环境中运行打包后的程序（QML 加载、QRC 注册与热重载），另外检查静默安装和卸载。生成的包、部署与 CPack/NSIS 日志作为 Actions 构建制品留存；并非正式发布。Issue #1 需要根据该 CI 的实际 NSIS64 结果进一步确认，不能仅凭代码修改认定已解决。

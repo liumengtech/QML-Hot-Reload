@@ -1,0 +1,86 @@
+param(
+    [Parameter(Mandatory = $true)][string] $PackageDirectory,
+    [Parameter(Mandatory = $true)][string] $LogDirectory
+)
+$ErrorActionPreference = 'Stop'
+$executables = @(Get-ChildItem -LiteralPath $PackageDirectory -Recurse -File -Filter 'QHotReload-*.exe' |
+    Where-Object { $_.Directory.Name -eq 'bin' })
+if ($executables.Count -ne 1) {
+    throw "Expected one packaged QHotReload executable, found $($executables.Count)"
+}
+$exe = $executables[0]
+$bin = $exe.Directory.FullName
+foreach ($required in @('rcc.exe', 'platforms\qwindows.dll')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bin $required))) {
+        throw "Missing packaged runtime file: $required"
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $bin 'resource_reload_test.exe')) {
+    throw 'A unit-test executable must not be shipped in the package'
+}
+
+New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
+$project = Join-Path $env:RUNNER_TEMP ("qhr smoke " + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $project | Out-Null
+$main = Join-Path $project 'main.qml'
+$qrc = Join-Path $project 'resources.qrc'
+$probe = Join-Path $project 'Probe.qml'
+$stdout = Join-Path $LogDirectory 'preview.stdout.log'
+$stderr = Join-Path $LogDirectory 'preview.stderr.log'
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText($qrc, '<RCC><qresource prefix="/smoke"><file>Probe.qml</file></qresource></RCC>', $utf8)
+[IO.File]::WriteAllText($probe, 'import QtQuick 2.5; Item { Component.onCompleted: console.log("packaged_resource") }', $utf8)
+
+function Write-Preview([string] $marker) {
+    $source = @"
+import QtQuick 2.5
+Rectangle {
+    width: 120; height: 100
+    Component.onCompleted: {
+        console.log("$marker")
+        var probe = Qt.createComponent("qrc:/smoke/Probe.qml")
+        if (probe.status === Component.Ready)
+            probe.createObject(this)
+    }
+}
+"@
+    [IO.File]::WriteAllText($main, $source, $utf8)
+}
+
+# The packaged preview must use its own Qt and rcc rather than the SDK
+# present on this build runner.
+$env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+foreach ($variable in @('QT_PLUGIN_PATH', 'QML2_IMPORT_PATH', 'QML_IMPORT_PATH', 'QTDIR', 'QT_ROOT_DIR', 'QT_HOST_PATH')) {
+    Remove-Item "Env:$variable" -ErrorAction SilentlyContinue
+}
+$env:QT_QPA_PLATFORM = if (Test-Path -LiteralPath (Join-Path $bin 'platforms\qoffscreen.dll')) { 'offscreen' } else { 'windows' }
+$env:QT_QUICK_BACKEND = 'software'
+$env:QT_FORCE_STDERR_LOGGING = '1'
+
+function Wait-Preview([string] $marker) {
+    for ($i = 0; $i -lt 120; $i++) {
+        $process.Refresh()
+        if ($process.HasExited) { throw "Preview exited early ($($process.ExitCode)) before $marker" }
+        $output = (Get-Content -LiteralPath $stdout, $stderr -Raw -ErrorAction SilentlyContinue) -join "`n"
+        if ($output.Contains($marker)) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Timed out waiting for $marker"
+}
+
+Write-Preview 'packaged_initial'
+$process = Start-Process -FilePath $exe.FullName -ArgumentList ('"{0}"' -f $main) `
+    -WorkingDirectory $bin -WindowStyle Hidden -RedirectStandardOutput $stdout `
+    -RedirectStandardError $stderr -PassThru
+try {
+    Wait-Preview 'packaged_initial'
+    Wait-Preview 'packaged_resource'
+    Write-Preview 'packaged_reloaded'
+    Wait-Preview 'packaged_reloaded'
+    Write-Host 'Packaged executable loaded QML, compiled its QRC and reloaded after a file edit.'
+} finally {
+    $process.Refresh()
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    $process.WaitForExit()
+    Get-Content -LiteralPath $stdout, $stderr -ErrorAction SilentlyContinue
+}

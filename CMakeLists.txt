@@ -16,16 +16,21 @@ include(cmake/PackUtils.cmake)
 include(cmake/Pack.cmake)
 
 install(FILES "CHANGELOG.md" DESTINATION .)
-install(DIRECTORY ${EXECUTABLE_OUTPUT_PATH}/
-	DESTINATION bin
-	FILES_MATCHING
-	PATTERN "*"
-	PATTERN "*.exp" EXCLUDE
-	PATTERN "*.ilk" EXCLUDE
-	PATTERN "*.lib" EXCLUDE
-	PATTERN "*.pdb" EXCLUDE
-	PATTERN "*.a" EXCLUDE
-)
+# Windows packages explicitly install the application target and its Qt
+# runtime. Do not accidentally ship unit-test executables or stale binaries
+# from the build output directory.
+if(NOT WIN32)
+	install(DIRECTORY ${EXECUTABLE_OUTPUT_PATH}/
+		DESTINATION bin
+		FILES_MATCHING
+		PATTERN "*"
+		PATTERN "*.exp" EXCLUDE
+		PATTERN "*.ilk" EXCLUDE
+		PATTERN "*.lib" EXCLUDE
+		PATTERN "*.pdb" EXCLUDE
+		PATTERN "*.a" EXCLUDE
+	)
+endif()
 
 add_subdirectory(src)
 if(BUILD_TESTING)

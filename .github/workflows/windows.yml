@@ -1,0 +1,146 @@
+name: Windows build and package
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        qt: ['5.15.2', '6.5.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: Install Qt and build tools
+        shell: pwsh
+        run: |
+          python -m pip install 'cmake==3.31.6' ninja 'aqtinstall==3.3.0'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sdk = Join-Path $env:RUNNER_TEMP 'qhr-qt'
+          python -m aqt install-qt windows desktop "${{ matrix.qt }}" win64_msvc2019_64 -O $sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $qt = Join-Path $sdk '${{ matrix.qt }}/msvc2019_64'
+          $bin = Join-Path $qt 'bin'
+          if (-not (Test-Path (Join-Path $bin 'qmake.exe'))) { throw "Qt SDK is missing $bin\qmake.exe" }
+          "$bin" >> $env:GITHUB_PATH
+          "QT_ROOT_DIR=$qt" >> $env:GITHUB_ENV
+      - name: Configure
+        shell: pwsh
+        run: |
+          qmake -query QT_VERSION
+          cmake --version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build
+        id: build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Package ZIP
+        id: zip
+        shell: pwsh
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        run: |
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          cpack --config build/CPackConfig.cmake -B artifacts -G ZIP -C Release --verbose 2>&1 | Tee-Object artifacts/cpack-zip.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test ZIP without Qt SDK
+        shell: pwsh
+        if: ${{ always() && steps.zip.outcome == 'success' }}
+        run: |
+          $zip = @(Get-ChildItem artifacts -File -Filter '*.zip')
+          if ($zip.Count -ne 1) { throw "Expected exactly one ZIP package" }
+          $destination = Join-Path $env:RUNNER_TEMP 'qhr-zip'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $destination
+          $sdk = (Resolve-Path -LiteralPath $env:QT_ROOT_DIR).Path
+          $sdkBase = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'qhr-qt')).Path
+          if (-not $sdk.StartsWith("$sdkBase\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected SDK path' }
+          $hidden = "$sdk.disabled"
+          Move-Item -LiteralPath $sdk -Destination $hidden
+          try {
+            & ./test/windows_package_smoke.ps1 -PackageDirectory $destination -LogDirectory (Join-Path $PWD 'artifacts/zip-smoke')
+          } finally {
+            Move-Item -LiteralPath $hidden -Destination $sdk
+          }
+      - name: Install NSIS
+        id: nsis
+        shell: pwsh
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        run: |
+          $nsisDir = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+          if (-not (Test-Path (Join-Path $nsisDir 'makensis.exe'))) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $makensis = Join-Path $nsisDir 'makensis.exe'
+          if (-not (Test-Path $makensis)) { throw 'NSIS compiler was not found' }
+          & $makensis /VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$nsisDir" >> $env:GITHUB_PATH
+      - name: Package NSIS64 (issue 1)
+        id: setup
+        shell: pwsh
+        if: ${{ always() && steps.nsis.outcome == 'success' }}
+        run: |
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          cpack --config build/CPackConfig.cmake -B artifacts -G NSIS64 -C Release --verbose 2>&1 | Tee-Object artifacts/cpack-nsis64.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test installed NSIS package
+        shell: pwsh
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: |
+          $installer = @(Get-ChildItem artifacts -File -Filter '*.exe')
+          if ($installer.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
+          $destination = Join-Path $env:RUNNER_TEMP 'qhr-installed'
+          $install = Start-Process -FilePath $installer[0].FullName -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru
+          if (-not $install.WaitForExit(120000)) { $install.Kill(); throw 'NSIS install timed out' }
+          if ($install.ExitCode -ne 0) { throw "NSIS installer failed: $($install.ExitCode)" }
+          try {
+            $sdk = (Resolve-Path -LiteralPath $env:QT_ROOT_DIR).Path
+            $sdkBase = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'qhr-qt')).Path
+            if (-not $sdk.StartsWith("$sdkBase\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected SDK path' }
+            $hidden = "$sdk.disabled"
+            Move-Item -LiteralPath $sdk -Destination $hidden
+            try {
+              & ./test/windows_package_smoke.ps1 -PackageDirectory $destination -LogDirectory (Join-Path $PWD 'artifacts/nsis-smoke')
+            } finally {
+              Move-Item -LiteralPath $hidden -Destination $sdk
+            }
+          } finally {
+            $uninstall = Join-Path $destination 'Uninstall.exe'
+            if (-not (Test-Path $uninstall)) { throw 'NSIS uninstaller is missing' }
+            $remove = Start-Process -FilePath $uninstall -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru
+            if (-not $remove.WaitForExit(120000)) { $remove.Kill(); throw 'NSIS uninstall timed out' }
+            if ($remove.ExitCode -ne 0) { throw "NSIS uninstaller failed: $($remove.ExitCode)" }
+            if (Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'QHotReload-*.exe' -ErrorAction SilentlyContinue) {
+              throw 'NSIS uninstaller left application executables installed'
+            }
+          }
+      - name: Save packages and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-qt-${{ matrix.qt }}-packages
+          if-no-files-found: warn
+          path: |
+            artifacts/*.zip
+            artifacts/*.exe
+            artifacts/*.log
+            artifacts/*-smoke/*.log
+            artifacts/_CPack_Packages/**/NSISOutput.log
+            artifacts/_CPack_Packages/**/project.nsi
+            build/deploy/*.log
+            build/Testing/Temporary/*.log
