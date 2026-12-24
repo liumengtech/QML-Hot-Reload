@@ -10,14 +10,12 @@ ApplicationWindow {
     flags: Qt.WindowStaysOnTopHint
     title: Qt.application.name + ' ' + Qt.application.version
 
-    Loader { id: loader }
+    ReloadController { id: reloadController }
 
     Connections {
         target: fileWatchListener
         onFileChanged: {
-            const path = "file:///" + filename + "?t=" + Date.now()
-            loader.source = path
-            console.log("[QHotReload] " + path)
+            reloadController.reload(filename)
         }
     }
 }

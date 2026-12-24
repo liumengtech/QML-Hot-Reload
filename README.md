@@ -62,4 +62,7 @@ ctest --test-dir build --output-on-failure
 
 `resource_reload` 检查同名 QRC 在不同目录独立注册、路径包含空格、编译失败时保留上一个可用资源、成功更新及删除清理。
 `linux_hot_reload` 检查同一进程内入口文件、子目录和原子保存后的刷新。
+`invalid_save_recovery` 验证启动时 QML 无效不退出、编辑错误时保留最后一个有效的 Item 或 Window，修复后自动切换且释放旧对象。
+
+编辑过程中遇到语法错误，控制台会输出原始 QML 诊断以及是否保留上次预览；不必重启程序，修复后保存即可继续。
 Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows 安装包构建与 GUI 验证仍需单独完成。
