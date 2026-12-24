@@ -6,12 +6,13 @@ if(BUILD_TESTING)
 	list(APPEND VCPKG_MANIFEST_FEATURES "test")
 endif()
 
-project(QHotReload VERSION 1.1.1)
+project(QHotReload VERSION 1.3.0)
 
 message(STATUS "${PROJECT_NAME} build tests: ${BUILD_TESTING}")
 
 include(cmake/Common.cmake)
 include(cmake/ThirdParty.cmake)
+include(cmake/BuildInfo.cmake)
 include(cmake/PackUtils.cmake)
 include(cmake/Pack.cmake)
 

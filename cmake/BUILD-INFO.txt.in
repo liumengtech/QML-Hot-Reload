@@ -1,0 +1,7 @@
+version=@QHR_BUILD_VERSION@
+qt=@QT_VERSION@
+platform=@QHR_PLATFORM@
+toolchain=@QT_TOOLCHAIN_NAME@
+configuration=@CMAKE_BUILD_TYPE@
+commit=@QHR_COMMIT@
+source=@QHR_SOURCE_STATE@

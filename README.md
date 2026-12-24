@@ -99,3 +99,20 @@ cpack --config build/CPackConfig.cmake -G NSIS64 -C Release
 ```
 
 Windows CI 独立检查两个 Qt 版本，分别生成 ZIP 和 NSIS64 安装包，并在临时移除 Qt SDK 的环境中运行打包后的程序（QML 加载、QRC 注册与热重载），另外检查静默安装和卸载。生成的包、部署与 CPack/NSIS 日志作为 Actions 构建制品留存；并非正式发布。Issue #1 需要根据该 CI 的实际 NSIS64 结果进一步确认，不能仅凭代码修改认定已解决。
+
+### 候选构建标识与 SHA256 校验
+
+当前开发版本为 `1.3.0-dev`，不是正式发布。Windows CI 的 ZIP/NSIS64 文件名包含版本、Qt、平台/架构、构建配置、12 位提交 SHA 和源码状态（clean/dirty/unknown）。包内 `BUILD-INFO.txt` 记录完整 SHA、Qt 工具链、构建配置，且与程序无界面的 `--version` 输出一致。Linux 和 Windows CI 均校验实际程序的构建身份；未正式发布的 Windows 构建制品可在独立分支 Actions 中审查。
+
+复现同一构建环境时，先检出目标完整提交，再根据对应 Actions 工作流使用相同平台、Qt SDK、CMake 和构建工具；更换提交或源码后重新运行 CMake configure。也可直接参考上面的 Windows 构建命令。源码压缩包缺少 Git 元数据时标为 unknown，未提交的本地修改标为 dirty。CI 记录的是可追溯的构建身份，并不保证不同机器、不同时刻的压缩包或安装程序能够逐字节相同。
+
+下载 Windows CI 制品并解压至一个独立目录，保留原始 ZIP、EXE、`SHA256SUMS` 一起，使用 Python 3.10+：
+```bash
+python script/package_checksums.py verify /path/to/downloaded-artifacts
+```
+本地成功打包后，亦可生成及校验清单：
+```bash
+python script/package_checksums.py generate artifacts
+python script/package_checksums.py verify artifacts
+```
+清单覆盖该目录下的 ZIP、EXE、TGZ（.tar.gz）、DEB 包。文件被篡改、缺失或新增未记录包时验证失败；日志不纳入包清单。SHA256 用于校验完整性，不替代签名或可信下载来源。

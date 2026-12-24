@@ -30,6 +30,12 @@ if (Test-Path -LiteralPath (Join-Path $bin 'resource_reload_test.exe')) {
     throw 'A unit-test executable must not be shipped in the package'
 }
 
+$info = Join-Path $exe.Directory.Parent.FullName 'BUILD-INFO.txt'
+if (-not (Test-Path -LiteralPath $info)) { throw 'Packaged build metadata missing' }
+$expectedBuildInfo = (Get-Content -LiteralPath $info -Raw).Replace("`r`n", "`n").TrimEnd()
+if ($env:GITHUB_SHA -and -not $expectedBuildInfo.Contains("commit=$env:GITHUB_SHA`nsource=clean")) {
+    throw 'Packaged build does not match expected clean commit'
+}
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
 $project = Join-Path $env:RUNNER_TEMP ("qhr smoke " + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $project | Out-Null
@@ -67,6 +73,10 @@ foreach ($variable in @('QT_PLUGIN_PATH', 'QML2_IMPORT_PATH', 'QML_IMPORT_PATH',
 $env:QT_QPA_PLATFORM = if (Test-Path -LiteralPath (Join-Path $bin 'platforms\qoffscreen.dll')) { 'offscreen' } else { 'windows' }
 $env:QT_QUICK_BACKEND = 'software'
 $env:QT_FORCE_STDERR_LOGGING = '1'
+$actualBuildInfo = (& $exe.FullName --version) -join "`n"
+if ($LASTEXITCODE -ne 0 -or $actualBuildInfo -ne $expectedBuildInfo) {
+    throw "Packaged executable build metadata mismatch: $actualBuildInfo"
+}
 
 function Wait-Preview([string] $marker) {
     for ($i = 0; $i -lt 120; $i++) {

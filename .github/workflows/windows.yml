@@ -129,13 +129,34 @@ jobs:
               throw 'NSIS uninstaller left application executables installed'
             }
           }
+      - name: Generate and verify package SHA256
+        if: ${{ always() && steps.zip.outcome == 'success' && steps.setup.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python test/package_checksums_test.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $shortCommit = $env:GITHUB_SHA.Substring(0, 12)
+          $packages = @(Get-ChildItem -LiteralPath artifacts -File |
+            Where-Object { $_.Extension -in @('.zip', '.exe') })
+          if ($packages.Count -ne 2) { throw 'Expected one ZIP and one NSIS64 package' }
+          foreach ($package in $packages) {
+            if ($package.Name -notlike "QHotReload-*-Qt${{ matrix.qt }}-Windows-*-$shortCommit-clean.*") {
+              throw "Package filename does not identify this build: $($package.Name)"
+            }
+          }
+          python script/package_checksums.py generate artifacts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python script/package_checksums.py verify artifacts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Save packages and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-qt-${{ matrix.qt }}-packages
+          name: windows-qt-${{ matrix.qt }}-${{ github.sha }}-packages
           if-no-files-found: warn
           path: |
+            artifacts/SHA256SUMS
+            build/BUILD-INFO.txt
             artifacts/*.zip
             artifacts/*.exe
             artifacts/*.log

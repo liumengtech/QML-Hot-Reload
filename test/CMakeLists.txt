@@ -23,3 +23,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>")
     set_tests_properties(linux_hot_reload invalid_save_recovery qrc_dependency_reload watch_exclusions PROPERTIES TIMEOUT 60)
 endif()
+
+add_test(NAME build_info COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>"
+    "-DEXPECTED=${CMAKE_BINARY_DIR}/BUILD-INFO.txt"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/build_info.cmake")
+set_tests_properties(build_info PROPERTIES TIMEOUT 15)

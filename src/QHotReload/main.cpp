@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstring>
 #include <qapplication.h>
 #include <qdialog.h>
 #include <qevent.h>
@@ -28,6 +30,7 @@
 #include "SimpleFileWatcher/FileWatcher.h"
 #include "QHotReload/config/config.h"
 #include "QHotReload/config/version.h"
+#include "QHotReload/config/build_info.h"
 
 class FileWatchListenerImpl final : public QObject, public FW::FileWatchListener
 {
@@ -474,6 +477,11 @@ public:
  */
 int main(int argc, char* argv[])
 {
+    // Query provenance without requiring a display or creating a window.
+    if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
+        std::fputs(QHR_BUILD_INFO, stdout);
+        return 0;
+    }
     qputenv("QT_OPENGL", "angle");
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -488,7 +496,7 @@ int main(int argc, char* argv[])
 
     app.setOrganizationName("白日做Meng技术无限公司");
     app.setApplicationName(TOP_NAME);
-    app.setApplicationVersion(TOP_VERSION);
+    app.setApplicationVersion(QHR_BUILD_VERSION);
     app.setWindowIcon(QIcon("qrc:/QHotReload/res/Top.png"));
 
     const auto conf = Config::Parse(argc, argv);
@@ -516,6 +524,7 @@ int main(int argc, char* argv[])
                     .toStdString()
                     .c_str();
     qDebug() << "\tQt:" << QT_VERSION_STR;
+    qDebug() << "Build provenance:\n" << QHR_BUILD_INFO;
     qDebug() << "";
 
     QQmlApplicationEngine engine;

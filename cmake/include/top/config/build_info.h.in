@@ -1,0 +1,4 @@
+#pragma once
+
+#define QHR_BUILD_VERSION "@QHR_BUILD_VERSION@"
+#define QHR_BUILD_INFO "version=@QHR_BUILD_VERSION@\nqt=@QT_VERSION@\nplatform=@QHR_PLATFORM@\ntoolchain=@QT_TOOLCHAIN_NAME@\nconfiguration=@CMAKE_BUILD_TYPE@\ncommit=@QHR_COMMIT@\nsource=@QHR_SOURCE_STATE@\n"
