@@ -104,7 +104,7 @@ Windows CI 独立检查两个 Qt 版本，分别生成 ZIP 和 NSIS64 安装包�
 
 当前开发版本为 `1.3.0-dev`，不是正式发布。Windows CI 的 ZIP/NSIS64 文件名包含版本、Qt、平台/架构、构建配置、12 位提交 SHA 和源码状态（clean/dirty/unknown）。包内 `BUILD-INFO.txt` 记录完整 SHA、Qt 工具链、构建配置，且与程序无界面的 `--version` 输出一致。Linux 和 Windows CI 均校验实际程序的构建身份；未正式发布的 Windows 构建制品可在独立分支 Actions 中审查。
 
-复现同一构建环境时，先检出目标完整提交，再根据对应 Actions 工作流使用相同平台、Qt SDK、CMake 和构建工具；更换提交或源码后重新运行 CMake configure。也可直接参考上面的 Windows 构建命令。源码压缩包缺少 Git 元数据时标为 unknown，未提交的本地修改标为 dirty。CI 记录的是可追溯的构建身份，并不保证不同机器、不同时刻的压缩包或安装程序能够逐字节相同。
+复现同一构建环境时，先检出目标完整提交，再根据对应 Actions 工作流使用相同平台、Qt SDK、CMake 和构建工具；更换提交或源码后重新运行 CMake configure。Windows CI 将 SDK 下载日志保存到临时目录，避免污染源码身份；打包会排除 Qt SDK 内的编译中间目标文件。也可直接参考上面的 Windows 构建命令。源码压缩包缺少 Git 元数据时标为 unknown，未提交的本地修改标为 dirty。CI 记录的是可追溯的构建身份，并不保证不同机器、不同时刻的压缩包或安装程序能够逐字节相同。
 
 下载 Windows CI 制品并解压至一个独立目录，保留原始 ZIP、EXE、`SHA256SUMS` 一起，使用 Python 3.10+：
 ```bash

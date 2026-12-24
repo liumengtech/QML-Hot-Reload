@@ -19,6 +19,10 @@ install(DIRECTORY "${QT_BIN_PATH}/../qml" DESTINATION bin
 	FILES_MATCHING
 	PATTERN "*"
 	PATTERN "*.pdb" EXCLUDE
+	# Qt 6 SDKs can contain nested C++ object output in QML test modules.
+	# These are never runtime imports and can exceed NSIS path limits.
+	PATTERN "objects-*" EXCLUDE
+	PATTERN "*.obj" EXCLUDE
 	PATTERN "*.dll" EXCLUDE
 )
 file(GLOB_RECURSE QML_DLL_FILES "${QT_BIN_PATH}/../qml/*.dll")

@@ -26,6 +26,9 @@ foreach ($module in Get-ChildItem -LiteralPath (Join-Path $bin 'qml') -Directory
         throw "Duplicate packaged QML module at bin/$($module.Name) and bin/qml/$($module.Name)"
     }
 }
+if (Get-ChildItem -LiteralPath (Join-Path $bin 'qml') -Recurse -File -Filter '*.obj') {
+    throw 'Packaged QML imports must not include compiler object files'
+}
 if (Test-Path -LiteralPath (Join-Path $bin 'resource_reload_test.exe')) {
     throw 'A unit-test executable must not be shipped in the package'
 }

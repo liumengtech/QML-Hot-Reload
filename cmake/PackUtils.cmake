@@ -52,6 +52,8 @@ if(WIN32)
 			FILES_MATCHING
 			PATTERN "*"
 			PATTERN "vc_redist.*.exe" EXCLUDE
+			PATTERN "objects-*" EXCLUDE
+			PATTERN "*.obj" EXCLUDE
 		)
 	endfunction()
 elseif(UNIX)

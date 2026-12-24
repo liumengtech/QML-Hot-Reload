@@ -30,8 +30,15 @@ jobs:
           python -m pip install 'cmake==3.31.6' ninja 'aqtinstall==3.3.0'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $sdk = Join-Path $env:RUNNER_TEMP 'qhr-qt'
-          python -m aqt install-qt windows desktop "${{ matrix.qt }}" win64_msvc2019_64 -O $sdk
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # aqt writes aqtinstall.log in its working directory. Keep all
+          # SDK installation diagnostics outside the checked-out source.
+          Push-Location $env:RUNNER_TEMP
+          try {
+            python -m aqt install-qt windows desktop "${{ matrix.qt }}" win64_msvc2019_64 -O $sdk
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
           $qt = Join-Path $sdk '${{ matrix.qt }}/msvc2019_64'
           $bin = Join-Path $qt 'bin'
           if (-not (Test-Path (Join-Path $bin 'qmake.exe'))) { throw "Qt SDK is missing $bin\qmake.exe" }
@@ -40,6 +47,9 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
+          $changes = @(git status --porcelain)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($changes.Count -ne 0) { throw "Unexpected source changes before configure: $($changes -join '; ')" }
           qmake -query QT_VERSION
           cmake --version
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
