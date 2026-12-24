@@ -42,7 +42,7 @@ if ($env:GITHUB_SHA -and -not $expectedBuildInfo.Contains("commit=$env:GITHUB_SH
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
 $project = Join-Path $env:RUNNER_TEMP ("qhr smoke " + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $project | Out-Null
-$main = Join-Path $project 'main.qml'
+$main = Join-Path $project 'main # %.qml'
 $qrc = Join-Path $project 'resources.qrc'
 $probe = Join-Path $project 'Probe.qml'
 $stdout = Join-Path $LogDirectory 'preview.stdout.log'
@@ -93,8 +93,8 @@ function Wait-Preview([string] $marker) {
 }
 
 Write-Preview 'packaged_initial'
-$process = Start-Process -FilePath $exe.FullName -ArgumentList ('"{0}"' -f $main) `
-    -WorkingDirectory $bin -WindowStyle Hidden -RedirectStandardOutput $stdout `
+$process = Start-Process -FilePath $exe.FullName -ArgumentList ('"{0}" .' -f (Split-Path -Leaf $main)) `
+    -WorkingDirectory $project -WindowStyle Hidden -RedirectStandardOutput $stdout `
     -RedirectStandardError $stderr -PassThru
 try {
     Wait-Preview 'packaged_initial'

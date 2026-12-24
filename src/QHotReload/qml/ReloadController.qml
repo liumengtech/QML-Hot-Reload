@@ -29,7 +29,8 @@ Item {
         var candidate = loaderFor(next)
         loadingSlot = next
         generation += 1
-        candidate.source = "file:///" + filename + "?t=" + generation
+        // Native code provides a fully encoded local-file URL.
+        candidate.source = filename + "?t=" + generation
     }
 
     function accept(slot) {

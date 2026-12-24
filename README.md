@@ -1,32 +1,47 @@
 # QML Hot Reload
 实时预览和更新 QML 界面，高效开发和即时调试。
 
-# 编译
-## 自动化脚本
-```cmd
-:: cmd
-.\script\01_build.bat && .\script\02_pack.bat && .\script\03_md5.bat && cd .\out\build\bin\
-```
-```powershell
-# powershell
-.\script\01_build.bat; .\script\02_pack.bat; .\script\03_md5.bat; cd .\out\build\bin\
+## 快速上手
+
+**选包：** 正式历史版本仍为 [Windows v1.1.0](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.0) 与 [Linux v1.1.1 源码](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.1)。本开发分支的 `1.3.0-dev` 尚未正式发布，Windows x64 候选包可从本分支 [Actions 构建制品](https://github.com/liumengtech/QML-Hot-Reload/actions) 下载；选择成功的 Windows 构建和需要的 Qt 版本（5.15.2 / 6.5.3），按照本文下方 SHA256 步骤校验。`ZIP` 解压后直接运行，与 `EXE` 安装包二选一，不需要另外安装 Qt SDK。历史发布的 MD5 清单仅用于对应历史包，不适用于新候选包。
+
+1. 新建任意目录，在其中保存 `main.qml`，例如仓库内 [示例入口](examples/quick-start/main.qml)：
+   ```qml
+   import QtQuick 2.5
+   import QtQuick.Window 2.2
+   Window {
+       visible: true
+       width: 420; height: 240
+       color: "#22385c"
+       Text { anchors.centerIn: parent; color: "white"; text: "Hello, QML!" }
+   }
+   ```
+2. Windows 双击包内 `bin/QHotReload-<Qt版本>-msvc2019_64.exe`，选择或拖入 `main.qml`，可选填项目根目录。也可以从 PowerShell 启动，例如 Qt 5：
+   ```powershell
+   & "C:\path\to\package\bin\QHotReload-5.15.2-msvc2019_64.exe" "C:\my project\main.qml"
+   ```
+   Linux 按下方构建步骤编译后，从仓库根目录运行：
+   ```bash
+   ./build/QHotReload/QHotReload-* examples/quick-start/main.qml
+   ```
+3. 用编辑器修改 `color` 或 `text` 后保存，预览将自动更新，无需手动重启。
+
+### 启动参数
+
+```text
+QHotReload [QML_ENTRY [PROJECT_ROOT]]
+QHotReload --help
+QHotReload --version
 ```
 
-# 常见问题
-- 不同使用场景下该如何选择下载？
-[Windows 安装包 v1.1.0](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.0) · [Linux 源码 v1.1.1](https://github.com/liumengtech/QML-Hot-Reload/releases/tag/v1.1.1)
-```txt
-1. QHotReload-QT版本.exe
-   如果你已经安装了Qt开发环境，只需下载与你Qt版本匹配的可执行文件，并将其拷贝到Qt的bin目录下即可使用。
-2. QHotReload-QT版本-版本-编译配置-处理器架构.exe
-   如果你没有安装Qt开发环境，建议下载此全量安装包。适用于QML学习、演示、教学等场景，安装后即可直接使用。
-3. QHotReload.md5
-   包含可执行文件和安装包的MD5校验信息。下载此文件可用于验证下载文件的完整性，确保文件未被篡改。
-4. Source code.zip
-   项目的源码文件，推荐在Windows系统下使用。
-5. Source code.tar.gz
-   项目的源码文件，推荐在Linux系统下使用。
-```
+入口与可选根目录都支持绝对路径或相对于启动时工作目录的相对路径（空格请加引号）。默认根目录是入口所在目录；指定更上层的项目目录时入口必须在该目录内。缺失的入口、将普通文件当作根目录、根目录外的入口会返回明确错误，而非打开空白窗口；已存在但暂时语法错误的 QML 则继续运行并等待修正保存。无参数启动保留图形配置窗口；取消不启动预览。`--help` 和 `--version` 不需要打开图形界面。
+
+建议独立预览入口使用上例的 `Window { visible: true }`，普通 Item/Rectangle 组件可放到该 Window 中；当前宿主窗口默认仅 1×1，Item 根对象能够加载，但其布局预览尚未独立适配尺寸。
+
+预览工具支持 QML/Qt 运行时模块与 QRC；若项目依赖自定义 C++ 注入的上下文对象或没有安装的第三方 QML 插件，需另行提供对应依赖，并非直接运行原项目的完整 C++ 业务逻辑。
+
+## 常见问题
+
 - 在开发过程中，主屏幕用于编写代码，如何将 QML 界面的预览显示在第二块屏幕上？
 ``` txt
 直接在预览QML源文件中设置x,y坐标
@@ -47,7 +62,7 @@ https://blog.csdn.net/u014037733/article/details/133082740
 
 ## Linux 构建与验证
 
-已验证 Qt 5.15.15。需要 C++17、CMake 3.29 以上、Ninja、Qt Base 和 Qt Declarative 开发包，以及 Qt Quick、Window 和 Controls 2 运行模块。确保 `qmake` 和 `rcc` 在 PATH 中且来自同一 Qt 版本。启用测试时还需要 Bash。
+Linux CI 已验证 Ubuntu 24.04 的 Qt 5 和 Qt 6 开发包组合。需要 C++17、CMake 3.29 以上、Ninja、Qt Base 和 Qt Declarative 开发包，以及 Qt Quick、Window 和 Controls 2 运行模块。确保 `qmake` 和 `rcc` 在 PATH 中且来自同一 Qt 版本。启用测试时还需要 Bash。
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -56,7 +71,7 @@ ctest --test-dir build --output-on-failure
 ./build/QHotReload/QHotReload-* /absolute/path/main.qml
 ```
 
-默认监听入口文件所在目录及子目录。可在入口文件后传入项目根目录的绝对路径。建议只监听 QML 源码目录，避免构建产物触发刷新。Linux 下不递归跟随符号链接。
+默认监听入口文件所在目录及子目录。可在入口文件后传入包含入口的项目根目录，相对或绝对路径均可。建议只监听 QML 源码目录，避免构建产物触发刷新。Linux 下不递归跟随符号链接。
 
 ### 回归验证范围
 
@@ -68,7 +83,7 @@ ctest --test-dir build --output-on-failure
 `qrc_dependency_reload` 验证 QRC 不变时图片/共享数据直接修改、原子替换、删除/恢复仅重编受影响资源。
 Linux 还会明确监听 QRC 引用的项目外文件及其最近已存在的父目录；其他平台继续在项目目录范围内监听。开发时若 QML Image 使用固定 URL，建议设 `cache: false` 避免 Qt 的图片缓存遮挡资源更新。
 
-Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows CI 见下方。
+`cli_paths` 验证帮助、无效入口/根目录与同名前缀目录隔离；Linux 实际热重载和 Windows 打包冒烟还覆盖相对路径与特殊字符。Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows CI 见下方。
 
 ### 大项目文件监听
 
@@ -106,7 +121,7 @@ Windows CI 独立检查两个 Qt 版本，分别生成 ZIP 和 NSIS64 安装包�
 
 复现同一构建环境时，先检出目标完整提交，再根据对应 Actions 工作流使用相同平台、Qt SDK、CMake 和构建工具；更换提交或源码后重新运行 CMake configure。Windows CI 将 SDK 下载日志保存到临时目录，避免污染源码身份；打包会排除 Qt SDK 内的编译中间目标文件。也可直接参考上面的 Windows 构建命令。源码压缩包缺少 Git 元数据时标为 unknown，未提交的本地修改标为 dirty。CI 记录的是可追溯的构建身份，并不保证不同机器、不同时刻的压缩包或安装程序能够逐字节相同。
 
-下载 Windows CI 制品并解压至一个独立目录，保留原始 ZIP、EXE、`SHA256SUMS` 一起，使用 Python 3.10+：
+下载 Windows CI 制品并解压至一个独立目录，在其中的 `artifacts/` 子目录保留原始 ZIP、EXE、`SHA256SUMS` 一起，使用 Python 3.10+：
 ```bash
 python script/package_checksums.py verify /path/to/downloaded-artifacts
 ```

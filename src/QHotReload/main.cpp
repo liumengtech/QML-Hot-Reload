@@ -12,6 +12,8 @@
 #include <qqmlapplicationengine.h>
 #include <qqmlcontext.h>
 #include <qdir.h>
+#include <QUrl>
+#include <QFileInfo>
 #ifdef Q_OS_LINUX
 #    include <QFileSystemWatcher>
 #    include <QSet>
@@ -102,7 +104,7 @@ public slots:
 #endif
         if (previewDirty_) {
             previewDirty_ = false;
-            emit fileChanged(qmlMainFile_);
+            emit fileChanged(QString::fromLatin1(QUrl::fromLocalFile(qmlMainFile_).toEncoded()));
         }
     }
 
@@ -318,6 +320,29 @@ private:
     const QString qmlMainFile_;
 };
 
+// Resolve relative paths before changing the working directory. Canonical
+// paths also prevent accepting a sibling directory with a matching prefix.
+static QString validatePaths(QString& mainFile, QString& rootPath)
+{
+    if (mainFile.isEmpty())
+        return QStringLiteral("Missing QML entry file");
+    const QFileInfo entry(mainFile);
+    if (!entry.isFile() || !entry.isReadable())
+        return QStringLiteral("QML entry is not a readable file: %1").arg(entry.absoluteFilePath());
+    mainFile = entry.canonicalFilePath();
+    if (rootPath.isEmpty())
+        rootPath = QFileInfo(mainFile).absolutePath();
+    const QFileInfo root(rootPath);
+    if (!root.isDir() || !root.isReadable())
+        return QStringLiteral("Project root is not a readable directory: %1").arg(root.absoluteFilePath());
+    rootPath = root.canonicalFilePath();
+    const auto relative = QDir(rootPath).relativeFilePath(mainFile);
+    if (mainFile.isEmpty() || rootPath.isEmpty() || QDir::isAbsolutePath(relative)
+            || relative == QLatin1String("..") || relative.startsWith(QStringLiteral("../")))
+        return QStringLiteral("QML entry is outside project root: %1 (root: %2)").arg(mainFile, rootPath);
+    return {};
+}
+
 class ConfigDialog final : public QDialog
 {
 public:
@@ -334,10 +359,15 @@ public:
         leQmlMainFile->setPlaceholderText("请配置QML主文件");
         leQmlRootPath->setPlaceholderText("请配置QML顶层目录");
         QObject::connect(btn, &QPushButton::clicked, this, [this]() {
-            if (leQmlMainFile->text().isEmpty()) {
-                QMessageBox::information(this, "配置", "请至少配置QML主文件");
+            auto mainFile = leQmlMainFile->text();
+            auto rootPath = leQmlRootPath->text();
+            const auto error = validatePaths(mainFile, rootPath);
+            if (!error.isEmpty()) {
+                QMessageBox::information(this, "配置", error);
                 return;
             }
+            leQmlMainFile->setText(mainFile);
+            leQmlRootPath->setText(rootPath);
             QDialog::accept();
         });
 
@@ -397,22 +427,10 @@ private:
 
 struct Config
 {
-public:
-    explicit Config() {}
-
     QString qmlMainFile;
     QString qmlRootPath;
-
-    bool isValid() const
-    {
-        if (qmlMainFile.isEmpty() || qmlRootPath.isEmpty()) {
-            return false;
-        }
-        if (!qmlMainFile.startsWith(qmlRootPath)) {
-            return false;
-        }
-        return true;
-    }
+    QString error;
+    bool cancelled = false;
 
     void print() const
     {
@@ -422,33 +440,39 @@ public:
         qDebug() << "";
     }
 
-public:
-    static Config Parse(int argc, char* argv[])
+    static Config Parse(const QStringList& arguments)
     {
         Config conf;
-        if (argc == 1) {
+        if (arguments.size() == 1) {
             ConfigDialog dlg;
-            if (dlg.exec() == QDialog::Accepted) {
-                conf.qmlMainFile = dlg.qmlMainFile();
-                conf.qmlRootPath = dlg.qmlRootPath();
+            if (dlg.exec() != QDialog::Accepted) {
+                conf.cancelled = true;
+                return conf;
             }
+            conf.qmlMainFile = dlg.qmlMainFile();
+            conf.qmlRootPath = dlg.qmlRootPath();
+        } else if (arguments.size() == 2 || arguments.size() == 3) {
+            conf.qmlMainFile = arguments.at(1);
+            conf.qmlRootPath = arguments.value(2);
+        } else {
+            conf.error = QStringLiteral("Expected one QML entry and optional project root");
+            return conf;
         }
-        else {
-            switch (argc) {
-            case 3: conf.qmlRootPath = argv[2]; [[fallthrough]];
-            case 2: conf.qmlMainFile = argv[1];
-            }
-        }
-        if (conf.qmlRootPath.isEmpty()) {
-            if (QFileInfo fi(conf.qmlMainFile); fi.exists()) {
-                conf.qmlRootPath = fi.absoluteDir().absolutePath();
-            }
-        }
-        conf.qmlMainFile.replace("\\", "/");
-        conf.qmlRootPath.replace("\\", "/");
+        conf.error = validatePaths(conf.qmlMainFile, conf.qmlRootPath);
         return conf;
     }
 };
+
+static void printUsage(FILE* output)
+{
+    std::fputs("Usage: QHotReload [QML_ENTRY [PROJECT_ROOT]]\n"
+               "       QHotReload --help | --version\n"
+               "Without paths, open the configuration dialog.\n"
+               "Paths may be relative to the current directory or absolute.\n"
+               "PROJECT_ROOT defaults to the entry file's directory.\n", output);
+}
+
+
 
 /*
  *                        _oo0oo_
@@ -482,6 +506,11 @@ int main(int argc, char* argv[])
         std::fputs(QHR_BUILD_INFO, stdout);
         return 0;
     }
+    if (argc == 2 && (std::strcmp(argv[1], "--help") == 0
+                     || std::strcmp(argv[1], "-h") == 0)) {
+        printUsage(stdout);
+        return 0;
+    }
     qputenv("QT_OPENGL", "angle");
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -499,21 +528,19 @@ int main(int argc, char* argv[])
     app.setApplicationVersion(QHR_BUILD_VERSION);
     app.setWindowIcon(QIcon("qrc:/QHotReload/res/Top.png"));
 
-    const auto conf = Config::Parse(argc, argv);
-    if (!conf.isValid()) {
-        qDebug() << "usage:"
-                 << TOP_NAME
-#ifdef _WIN32
-            ".exe"
-#endif
-                 << "QmlMainFile"
-                 << "QmlRootPath";
+    // Qt supplies Unicode command-line arguments on Windows as well.
+    const auto conf = Config::Parse(app.arguments());
+    if (conf.cancelled)
+        return 0;
+    if (!conf.error.isEmpty()) {
+        std::fprintf(stderr, "Error: %s\n", conf.error.toUtf8().constData());
+        printUsage(stderr);
         return 1;
     }
     conf.print();
 
     if (!QDir::setCurrent(conf.qmlRootPath)) {
-        qDebug() << "WorkingDirectory";
+        std::fprintf(stderr, "Error: cannot enter project root: %s\n", conf.qmlRootPath.toUtf8().constData());
         return 2;
     }
 

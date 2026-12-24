@@ -2,8 +2,9 @@
 set -eu
 
 tmp=$(mktemp -d)
-mkdir "$tmp/qml"
-main="$tmp/qml/main.qml"
+project="$tmp/qml # % 示例"
+mkdir "$project"
+main="$project/main # %.qml"
 log="$tmp/output.log"
 cleanup() {
     kill "$pid" 2>/dev/null || true
@@ -29,15 +30,15 @@ wait_for_load() {
 }
 
 write_qml first_load
-QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" "$main" > "$log" 2>&1 &
+(cd "$tmp"; exec env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$1" "qml # % 示例/main # %.qml") > "$log" 2>&1 &
 pid=$!
 trap cleanup EXIT
 wait_for_load first_load
 write_qml reloaded_after_edit
 wait_for_load reloaded_after_edit
 
-mkdir "$tmp/qml/components"
-component="$tmp/qml/components/Label.qml"
+mkdir "$project/components"
+component="$project/components/Label.qml"
 echo 'import QtQuick 2.5; Item { Component.onCompleted: console.log("nested_loaded") }' > "$component"
 printf 'import QtQuick 2.5\nimport "components" as Local\nLocal.Label {}\n' > "$main"
 wait_for_load nested_loaded
@@ -49,11 +50,11 @@ wait_for_load nested_edited
 
 # Verify that the real watcher registers equal-basename QRCs in distinct
 # directories (including spaces) and exposes both to the QML engine.
-mkdir "$tmp/qml/first folder" "$tmp/qml/second folder"
-printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_first_loaded") }\n' > "$tmp/qml/first folder/Probe.qml"
-printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_second_loaded") }\n' > "$tmp/qml/second folder/Probe.qml"
-printf '<RCC><qresource prefix="/first"><file>Probe.qml</file></qresource></RCC>\n' > "$tmp/qml/first folder/resources.qrc"
-printf '<RCC><qresource prefix="/second"><file>Probe.qml</file></qresource></RCC>\n' > "$tmp/qml/second folder/resources.qrc"
+mkdir "$project/first folder" "$project/second folder"
+printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_first_loaded") }\n' > "$project/first folder/Probe.qml"
+printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_second_loaded") }\n' > "$project/second folder/Probe.qml"
+printf '<RCC><qresource prefix="/first"><file>Probe.qml</file></qresource></RCC>\n' > "$project/first folder/resources.qrc"
+printf '<RCC><qresource prefix="/second"><file>Probe.qml</file></qresource></RCC>\n' > "$project/second folder/resources.qrc"
 cat > "$main" <<'QML'
 import QtQuick 2.5
 Item {

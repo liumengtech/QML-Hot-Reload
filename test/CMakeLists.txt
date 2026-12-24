@@ -29,3 +29,9 @@ add_test(NAME build_info COMMAND "${CMAKE_COMMAND}"
     "-DEXPECTED=${CMAKE_BINARY_DIR}/BUILD-INFO.txt"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/build_info.cmake")
 set_tests_properties(build_info PROPERTIES TIMEOUT 15)
+
+add_test(NAME cli_paths COMMAND "${CMAKE_COMMAND}"
+    "-DPROGRAM=$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>"
+    "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cli_paths.cmake")
+set_tests_properties(cli_paths PROPERTIES TIMEOUT 60)
