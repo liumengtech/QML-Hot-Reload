@@ -23,6 +23,7 @@
 #include <qtimer.h>
 #include <qprocess.h>
 #include <qdebug.h>
+#include "ResourceReloadManager.h"
 #include "SimpleFileWatcher/FileWatcher.h"
 #include "QHotReload/config/config.h"
 #include "QHotReload/config/version.h"
@@ -50,7 +51,7 @@ public:
 #ifdef Q_OS_LINUX
         // Qt delivers inotify events on the GUI thread, including atomic saves.
         connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
-            if (path.endsWith(".qrc", Qt::CaseInsensitive) && QFileInfo::exists(path)) {
+            if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
                 qrcFiles_.append(path);
             }
             tmr_.start();
@@ -74,9 +75,16 @@ public slots:
             refreshWatches();
         }
 #endif
+        // A directory deletion can remove watched files before a file event is
+        // delivered. Retire their existing RCC registrations as well.
+        for (const auto& source : resources_.sources()) {
+            if (!QFileInfo::exists(source)) {
+                qrcFiles_.append(source);
+            }
+        }
         qrcFiles_.removeDuplicates();
         for (const auto& qrc : qrcFiles_) {
-            onReloadRcc(qrc);
+            resources_.reload(qrc);
         }
         qrcFiles_.clear();
         emit fileChanged(qmlMainFile_);
@@ -131,29 +139,7 @@ private:
         tmr_.start();
     }
 
-    void onReloadRcc(const QString& qrcName)
-    {
-        const auto rccPath = QString("%1/%2").arg(QDir::tempPath()).arg(qApp->applicationName());
-        const auto rccName = QString("%1.rcc").arg(QFileInfo(qrcName).baseName());
-        if (QDir dir(rccPath); !dir.exists()) {
-            if (!dir.mkpath(rccPath)) {
-                qDebug() << "onReloadRcc mkpath(" << rccPath << ") failed...";
-                return;
-            }
-        }
-
-        const auto rccFilename = QString("%1/%2").arg(rccPath).arg(rccName);
-        QResource::unregisterResource(rccFilename);
-        const auto code = QProcess::execute("rcc", {"-binary", qrcName, "-o", rccFilename});
-        if (code == 0) {
-            if (!QResource::registerResource(rccFilename)) {
-                qDebug() << "onReloadRcc registerResource(" << rccFilename << ") failed...";
-            }
-        }
-        else {
-            qDebug() << "onReloadRcc execute(" << qrcName << ") code:" << code;
-        }
-    }
+    ResourceReloadManager resources_;
 
     QTimer        tmr_;
     QStringList   qrcFiles_;

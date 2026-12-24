@@ -47,7 +47,7 @@ https://blog.csdn.net/u014037733/article/details/133082740
 
 ## Linux 构建与验证
 
-已验证 Qt 5.15.15。需要 C++17、CMake 3.29 以上、Ninja、Qt Base 和 Qt Declarative 开发包，以及 Qt Quick、Window 和 Controls 2 运行模块。确保 `qmake` 和 `rcc` 在 PATH 中且来自同一 Qt 版本。启用测试时还需要 GoogleTest 和 Bash。
+已验证 Qt 5.15.15。需要 C++17、CMake 3.29 以上、Ninja、Qt Base 和 Qt Declarative 开发包，以及 Qt Quick、Window 和 Controls 2 运行模块。确保 `qmake` 和 `rcc` 在 PATH 中且来自同一 Qt 版本。启用测试时还需要 Bash。
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -57,3 +57,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 默认监听入口文件所在目录及子目录。可在入口文件后传入项目根目录的绝对路径。建议只监听 QML 源码目录，避免构建产物触发刷新。Linux 下不递归跟随符号链接。
+
+### 回归验证范围
+
+`resource_reload` 检查同名 QRC 在不同目录独立注册、路径包含空格、编译失败时保留上一个可用资源、成功更新及删除清理。
+`linux_hot_reload` 检查同一进程内入口文件、子目录和原子保存后的刷新。
+Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows 安装包构建与 GUI 验证仍需单独完成。

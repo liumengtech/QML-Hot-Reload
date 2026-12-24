@@ -1,9 +1,12 @@
 project(test)
 
-set(TEST_NAME ${PROJECT_NAME})
-find_package(GTest CONFIG REQUIRED)
-
-# add_subdirectory(xx)
+# Integration tests use the selected Qt SDK and its rcc, not GoogleTest.
+add_executable(resource_reload_test resource_reload.cpp)
+target_link_libraries(resource_reload_test PRIVATE ${QT}::Core)
+target_include_directories(resource_reload_test PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/QHotReload")
+add_test(NAME resource_reload COMMAND resource_reload_test)
+set_tests_properties(resource_reload PROPERTIES TIMEOUT 40)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_test(NAME linux_hot_reload

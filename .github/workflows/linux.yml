@@ -1,0 +1,50 @@
+name: Linux build and regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        qt: [5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          python3 -m pip install --user 'cmake==3.31.6' ninja
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install Qt 5
+        if: matrix.qt == 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev qtdeclarative5-dev qt5-qmake \
+            qml-module-qtquick2 qml-module-qtquick-window2 \
+            qml-module-qtquick-controls2 qml-module-qtquick-templates2
+      - name: Install Qt 6
+        if: matrix.qt == 6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qmake6 \
+            qml6-module-qtquick qml6-module-qtquick-window \
+            qml6-module-qtquick-controls qml6-module-qtquick-templates \
+            qml6-module-qtqml-workerscript qml6-module-qtqml-models
+          mkdir -p "$RUNNER_TEMP/qt6-bin"
+          ln -s /usr/bin/qmake6 "$RUNNER_TEMP/qt6-bin/qmake"
+          echo "$RUNNER_TEMP/qt6-bin" >> "$GITHUB_PATH"
+      - name: Configure
+        run: |
+          qmake -query QT_VERSION
+          cmake --version
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

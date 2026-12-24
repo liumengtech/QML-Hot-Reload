@@ -46,3 +46,24 @@ mv "$tmp/replacement" "$component"
 wait_for_load atomic_save
 echo 'import QtQuick 2.5; Item { Component.onCompleted: console.log("nested_edited") }' > "$component"
 wait_for_load nested_edited
+
+# Verify that the real watcher registers equal-basename QRCs in distinct
+# directories (including spaces) and exposes both to the QML engine.
+mkdir "$tmp/qml/first folder" "$tmp/qml/second folder"
+printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_first_loaded") }\n' > "$tmp/qml/first folder/Probe.qml"
+printf 'import QtQuick 2.5\nItem { Component.onCompleted: console.log("qrc_second_loaded") }\n' > "$tmp/qml/second folder/Probe.qml"
+printf '<RCC><qresource prefix="/first"><file>Probe.qml</file></qresource></RCC>\n' > "$tmp/qml/first folder/resources.qrc"
+printf '<RCC><qresource prefix="/second"><file>Probe.qml</file></qresource></RCC>\n' > "$tmp/qml/second folder/resources.qrc"
+cat > "$main" <<'QML'
+import QtQuick 2.5
+Item {
+    Component.onCompleted: {
+        var a = Qt.createComponent("qrc:/first/Probe.qml")
+        var b = Qt.createComponent("qrc:/second/Probe.qml")
+        if (a.status === Component.Ready) a.createObject(this)
+        if (b.status === Component.Ready) b.createObject(this)
+    }
+}
+QML
+wait_for_load qrc_first_loaded
+wait_for_load qrc_second_loaded
