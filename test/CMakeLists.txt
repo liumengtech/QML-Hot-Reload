@@ -6,7 +6,7 @@ target_link_libraries(resource_reload_test PRIVATE ${QT}::Core)
 target_include_directories(resource_reload_test PRIVATE
     "${CMAKE_SOURCE_DIR}/src/QHotReload")
 add_test(NAME resource_reload COMMAND resource_reload_test)
-set_tests_properties(resource_reload PROPERTIES TIMEOUT 40)
+set_tests_properties(resource_reload PROPERTIES TIMEOUT 40 ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_test(NAME linux_hot_reload

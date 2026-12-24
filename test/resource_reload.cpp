@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -23,7 +24,7 @@ static QByteArray readFile(const QString& path)
 static bool check(bool condition, const char* description)
 {
     if (!condition) {
-        qCritical() << "FAIL:" << description;
+        std::fprintf(stderr, "FAIL: %s\n", description);
     }
     return condition;
 }
@@ -129,10 +130,18 @@ int main(int argc, char** argv)
                    && custom.ignored(dir.filePath("src/output-debug"), true)
                    && !custom.ignored(dir.filePath("build"), true),
                "custom patterns replace defaults")) return 1;
-    qputenv("QHOTRELOAD_IGNORE_DIRS", QByteArray(""));
+    // MSVC removes environment variables assigned an empty string.
+    // A separator-only value expresses an empty pattern list portably.
+    qputenv("QHOTRELOAD_IGNORE_DIRS", QByteArray(";"));
     const WatchDirectoryPolicy disabled(dir.absolutePath(), dir.filePath("main.qml"));
     if (!check(!disabled.ignored(dir.filePath("build"), true), "empty list disables patterns"))
         return 1;
+#ifndef Q_OS_WIN
+    qputenv("QHOTRELOAD_IGNORE_DIRS", QByteArray(""));
+    const WatchDirectoryPolicy empty(dir.absolutePath(), dir.filePath("main.qml"));
+    if (!check(!empty.ignored(dir.filePath("build"), true), "empty Unix variable disables patterns"))
+        return 1;
+#endif
     qunsetenv("QHOTRELOAD_IGNORE_DIRS");
 
     qInfo() << "resource reload regression passed";

@@ -17,6 +17,7 @@ if(WIN32)
 		# preview tool. Create the staging and log directories before launch;
 		# quote every install-time path for SDKs and checkouts with spaces.
 		install(CODE "
+			file(REMOVE_RECURSE \"${deploy_dir}\")
 			file(MAKE_DIRECTORY \"${deploy_dir}\")
 			message(STATUS \"[DEPLOYQT] ${TARGET_NAME}\")
 			execute_process(COMMAND \"${WINDEPLOYQT}\"
@@ -30,6 +31,21 @@ if(WIN32)
 			if(NOT RETURN_CODE EQUAL 0)
 				message(FATAL_ERROR \"windeployqt.exe Return Code: \${RETURN_CODE}; see ${log_dir}/${TARGET_NAME}.err.log\")
 			endif()
+			# Qt 5 windeployqt emits QML modules directly below --dir,
+			# while the SDK module installation and Qt 6 use bin/qml.
+			# Merge discovered modules into one canonical import tree to
+			# prevent loading the same protected module/plugin twice.
+			file(GLOB sdk_modules LIST_DIRECTORIES true \"${QT_BIN_PATH}/../qml/*\")
+			foreach(module IN LISTS sdk_modules)
+				if(IS_DIRECTORY \"\${module}\")
+					get_filename_component(module_name \"\${module}\" NAME)
+					set(staged_module \"${deploy_dir}/\${module_name}\")
+					if(IS_DIRECTORY \"\${staged_module}\" AND NOT module_name STREQUAL \"qml\")
+						file(COPY \"\${staged_module}\" DESTINATION \"${deploy_dir}/qml\")
+						file(REMOVE_RECURSE \"\${staged_module}\")
+					endif()
+				endif()
+			endforeach()
 		")
 		install(DIRECTORY "${deploy_dir}/"
 			DESTINATION "${INSTALL_DIR}"

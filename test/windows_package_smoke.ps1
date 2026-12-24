@@ -15,6 +15,17 @@ foreach ($required in @('rcc.exe', 'platforms\qwindows.dll')) {
         throw "Missing packaged runtime file: $required"
     }
 }
+# Qt 5 can load both application-directory and qml-directory imports.
+# Duplicate protected modules cannot be loaded from two different trees.
+if (-not (Test-Path -LiteralPath (Join-Path $bin 'qml\QtQuick\qmldir')) -and
+    -not (Test-Path -LiteralPath (Join-Path $bin 'qml\QtQuick.2\qmldir'))) {
+    throw 'Canonical QtQuick QML import directory is missing'
+}
+foreach ($module in Get-ChildItem -LiteralPath (Join-Path $bin 'qml') -Directory) {
+    if (Test-Path -LiteralPath (Join-Path $bin $module.Name)) {
+        throw "Duplicate packaged QML module at bin/$($module.Name) and bin/qml/$($module.Name)"
+    }
+}
 if (Test-Path -LiteralPath (Join-Path $bin 'resource_reload_test.exe')) {
     throw 'A unit-test executable must not be shipped in the package'
 }
