@@ -69,3 +69,19 @@ ctest --test-dir build --output-on-failure
 Linux 还会明确监听 QRC 引用的项目外文件及其最近已存在的父目录；其他平台继续在项目目录范围内监听。开发时若 QML Image 使用固定 URL，建议设 `cache: false` 避免 Qt 的图片缓存遮挡资源更新。
 
 Linux CI 分别使用 Qt 5 与 Qt 6，构建后自动执行这些检查；Windows 安装包构建与 GUI 验证仍需单独完成。
+
+### 大项目文件监听
+
+默认跳过项目内的 `.git`、`build` 和 `cmake-build-*` 目录；Linux 目录变更只扫描发生变更的目录和新增子树，不必反复扫描整个工程。QRC 显式引用的文件仍会单独监听（Linux，包括排除目录和项目外的文件）。直接指定的主 QML 所在子树不会因默认规则被排除。
+
+可以通过环境变量 `QHOTRELOAD_IGNORE_DIRS` 自定义目录名称/通配符列表，以分号分隔，替换默认列表。例如：
+
+```bash
+QHOTRELOAD_IGNORE_DIRS='.git;build;dist' ./build/QHotReload/QHotReload-* /absolute/path/main.qml
+```
+```powershell
+$env:QHOTRELOAD_IGNORE_DIRS = '.git;build;dist'
+# 随后运行 QHotReload
+```
+
+在支持设置空环境变量的 shell 中，空字符串可关闭这些名称规则。原有的不递归跟随符号链接及隐藏目录行为不变。`watch_exclusions` 回归测试验证忽略目录不触发预览、显式依赖仍更新、新目录/原子保存/目录重命名和恢复仍然工作。

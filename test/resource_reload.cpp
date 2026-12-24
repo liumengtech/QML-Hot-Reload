@@ -5,6 +5,7 @@
 #include <QTemporaryDir>
 #include "ResourceReloadManager.h"
 #include "QrcDependencyIndex.h"
+#include "WatchDirectoryPolicy.h"
 
 static bool writeFile(const QString& path, const QByteArray& data)
 {
@@ -109,6 +110,30 @@ int main(int argc, char** argv)
     if (!check(QFile::remove(indexFirst) && index.updateSource(indexFirst)
                    && index.sourcesForFile(missing).isEmpty(),
                "deleted QRC removes its dependency map")) return 1;
+
+    // Default policy, explicit-entry exception and documented override.
+    qunsetenv("QHOTRELOAD_IGNORE_DIRS");
+    const WatchDirectoryPolicy defaults(dir.absolutePath(), dir.filePath("main.qml"));
+    if (!check(defaults.ignored(dir.filePath(".git/index"), false)
+                   && defaults.ignored(dir.filePath("build"), true)
+                   && defaults.ignored(dir.filePath("src/cmake-build-release/output"), false)
+                   && !defaults.ignored(dir.filePath("src/components/Label.qml"), false),
+               "exclude generated directories but not ordinary sources")) return 1;
+    const WatchDirectoryPolicy explicitEntry(dir.absolutePath(), dir.filePath("build/main.qml"));
+    if (!check(!explicitEntry.ignored(dir.filePath("build/main.qml"), false)
+                   && !explicitEntry.ignored(dir.filePath("build/other.qml"), false),
+               "explicit entry subtree stays watchable")) return 1;
+    qputenv("QHOTRELOAD_IGNORE_DIRS", "generated; output-* ");
+    const WatchDirectoryPolicy custom(dir.absolutePath(), dir.filePath("main.qml"));
+    if (!check(custom.ignored(dir.filePath("generated/data"), false)
+                   && custom.ignored(dir.filePath("src/output-debug"), true)
+                   && !custom.ignored(dir.filePath("build"), true),
+               "custom patterns replace defaults")) return 1;
+    qputenv("QHOTRELOAD_IGNORE_DIRS", QByteArray(""));
+    const WatchDirectoryPolicy disabled(dir.absolutePath(), dir.filePath("main.qml"));
+    if (!check(!disabled.ignored(dir.filePath("build"), true), "empty list disables patterns"))
+        return 1;
+    qunsetenv("QHOTRELOAD_IGNORE_DIRS");
 
     qInfo() << "resource reload regression passed";
     return 0;

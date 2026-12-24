@@ -10,7 +10,6 @@
 #include <qqmlapplicationengine.h>
 #include <qqmlcontext.h>
 #include <qdir.h>
-#include <qdiriterator.h>
 #ifdef Q_OS_LINUX
 #    include <QFileSystemWatcher>
 #    include <QSet>
@@ -25,6 +24,7 @@
 #include <qdebug.h>
 #include "QrcDependencyIndex.h"
 #include "ResourceReloadManager.h"
+#include "WatchDirectoryPolicy.h"
 #include "SimpleFileWatcher/FileWatcher.h"
 #include "QHotReload/config/config.h"
 #include "QHotReload/config/version.h"
@@ -37,6 +37,7 @@ public:
                                    QObject* parent = nullptr)
         : QObject(parent)
         , FileWatchListener()
+        , policy_(qmlRootPath, qmlMainFile)
         , qmlMainFile_(qmlMainFile)
     {
         tmr_.setInterval(500);
@@ -44,21 +45,19 @@ public:
         QObject::connect(
             &tmr_, &QTimer::timeout, this, &FileWatchListenerImpl::onNotifyFileChanged);
 
-        QDirIterator it(
-            qmlRootPath, QStringList() << "*.qrc", QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            qrcFiles_.append(it.next());
-        }
 #ifdef Q_OS_LINUX
         // Qt delivers inotify events on the GUI thread, including atomic saves.
         connect(&watcher_, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
             queueChangedPath(path);
         });
-        connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
-            refreshWatches_ = true;
+        connect(&watcher_, &QFileSystemWatcher::directoryChanged, this, [this](const QString& path) {
+            dirtyDirectories_.insert(path);
             tmr_.start();
         });
+        dirtyDirectories_.insert(policy_.root());
         refreshWatches();
+#else
+        discoverQrcs(policy_.root());
 #endif
     }
 
@@ -69,7 +68,7 @@ public slots:
     void onNotifyFileChanged()
     {
 #ifdef Q_OS_LINUX
-        if (refreshWatches_) {
+        if (!dirtyDirectories_.isEmpty()) {
             refreshWatches();
         }
 #endif
@@ -85,6 +84,9 @@ public slots:
             }
         }
         qrcFiles_.removeDuplicates();
+        if (!qrcFiles_.isEmpty()) {
+            previewDirty_ = true;
+        }
         for (const auto& qrc : qrcFiles_) {
             // Parse before trying rcc, so missing assets are watched even
             // when this generation cannot yet be compiled.
@@ -95,24 +97,59 @@ public slots:
 #ifdef Q_OS_LINUX
         syncDependencyWatches();
 #endif
-        emit fileChanged(qmlMainFile_);
+        if (previewDirty_) {
+            previewDirty_ = false;
+            emit fileChanged(qmlMainFile_);
+        }
     }
 
 private slots:
     void queueChangedPath(const QString& changedPath)
     {
         const auto path = QrcDependencyIndex::absolutePath(changedPath);
-        if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
+        const auto owners = dependencies_.sourcesForFile(path);
+        const bool ordinaryPath = policy_.contains(path)
+            && !policy_.ignored(path, !QFileInfo(path).isFile());
+        if (!ordinaryPath && owners.isEmpty()) {
+            return; // ignored subtree or unrelated external file
+        }
+        if (ordinaryPath && path.endsWith(".qrc", Qt::CaseInsensitive)) {
             qrcFiles_.append(path);
         }
-        qrcFiles_.append(dependencies_.sourcesForFile(path));
+        qrcFiles_.append(owners);
+        previewDirty_ = true;
         tmr_.start();
     }
 
 private:
-#ifdef Q_OS_LINUX
+    QFileInfoList children(const QString& directory) const
+    {
+        QFileInfoList result;
+        const auto entries = QDir(directory).entryInfoList(
+            QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        for (const auto& info : entries) {
+            if (!policy_.ignored(info.absoluteFilePath(), info.isDir())) {
+                result.append(info);
+            }
+        }
+        return result;
+    }
+
+#ifndef Q_OS_LINUX
+    void discoverQrcs(const QString& directory)
+    {
+        for (const auto& info : children(directory)) {
+            if (info.isDir()) {
+                discoverQrcs(info.absoluteFilePath());
+            } else if (info.suffix().compare("qrc", Qt::CaseInsensitive) == 0) {
+                qrcFiles_.append(info.absoluteFilePath());
+            }
+        }
+    }
+#else
     QFileSystemWatcher watcher_;
-    bool refreshWatches_ = false;
+    QSet<QString> dirtyDirectories_;
+    QHash<QString, QSet<QString>> knownChildren_;
     QSet<QString> explicitDependencyWatches_;
 
     // The regular recursive watcher covers the project. Add only explicitly
@@ -164,16 +201,76 @@ private:
         }
     }
 
+    // Never traverse the whole tree again to handle an ordinary save.
+    // Only scan the changed directory, walking newly discovered subtrees.
+    void scanDirectory(const QString& directory, QSet<QString>& watched, QStringList& missing)
+    {
+        if (!policy_.contains(directory) || policy_.ignored(directory, true)) {
+            return; // an explicit QRC dependency parent may be outside/ignored
+        }
+        if (!QFileInfo(directory).isDir()) {
+            if (knownChildren_.contains(directory)) {
+                previewDirty_ = true;
+                forgetDirectory(directory);
+            }
+            return;
+        }
+
+        if (!watched.contains(directory)) {
+            watched.insert(directory);
+            missing.append(directory);
+        }
+        QSet<QString> current;
+        const auto previous = knownChildren_.value(directory);
+        const auto entries = children(directory);
+        for (const auto& info : entries) {
+            const auto path = info.absoluteFilePath();
+            current.insert(path);
+            const bool notWatched = !watched.contains(path);
+            if (info.isDir()) {
+                if (notWatched || !knownChildren_.contains(path)) {
+                    scanDirectory(path, watched, missing);
+                }
+            } else if (notWatched) {
+                watched.insert(path);
+                missing.append(path);
+                // Atomic replacement can keep the same name and metadata;
+                // a missing file watch is enough to recognise the change.
+                previewDirty_ = true;
+                if (info.suffix().compare("qrc", Qt::CaseInsensitive) == 0) {
+                    qrcFiles_.append(path);
+                }
+                qrcFiles_.append(dependencies_.sourcesForFile(path));
+            }
+        }
+        if (knownChildren_.contains(directory) && previous != current) {
+            previewDirty_ = true;
+        }
+        for (const auto& removed : previous - current) {
+            if (knownChildren_.contains(removed)) {
+                forgetDirectory(removed);
+            }
+        }
+        knownChildren_.insert(directory, current);
+    }
+
+    void forgetDirectory(const QString& directory)
+    {
+        const auto oldChildren = knownChildren_.take(directory);
+        for (const auto& child : oldChildren) {
+            if (knownChildren_.contains(child)) {
+                forgetDirectory(child);
+            }
+        }
+    }
+
     void refreshWatches()
     {
-        refreshWatches_ = false;
         QSet<QString> watched;
         for (const auto& path : watcher_.files() + watcher_.directories()) {
             watched.insert(path);
         }
-        // Qt removes its file watch when an editor replaces the inode. If
-        // the replacement preserves timestamp/size, the lost watch itself
-        // still tells us which QRCs must be rebuilt.
+        // Explicit dependency watchers are independent of project exclusions.
         for (const auto& path : dependencies_.files()) {
             if (QFileInfo(path).isFile() && !watched.contains(path)) {
                 qrcFiles_.append(dependencies_.sourcesForFile(path));
@@ -181,20 +278,10 @@ private:
         }
 
         QStringList missing;
-        const auto root = QDir::currentPath();
-        if (!watched.contains(root)) {
-            missing.append(root);
-        }
-        QDirIterator it(root, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
-                        QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const auto path = it.next();
-            if (!watched.contains(path)) {
-                missing.append(path);
-                if (path.endsWith(".qrc", Qt::CaseInsensitive)) {
-                    qrcFiles_.append(path);
-                }
-            }
+        const auto changed = dirtyDirectories_;
+        dirtyDirectories_.clear();
+        for (const auto& directory : changed) {
+            scanDirectory(directory, watched, missing);
         }
         if (!missing.isEmpty()) {
             const auto failed = watcher_.addPaths(missing);
@@ -220,6 +307,8 @@ private:
 
     ResourceReloadManager resources_;
     QrcDependencyIndex dependencies_;
+    WatchDirectoryPolicy policy_;
+    bool previewDirty_ = true;
 
     QTimer        tmr_;
     QStringList   qrcFiles_;
