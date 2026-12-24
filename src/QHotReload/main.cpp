@@ -14,6 +14,7 @@
 #include <qdir.h>
 #include <QUrl>
 #include <QFileInfo>
+#include <QQuickItem>
 #ifdef Q_OS_LINUX
 #    include <QFileSystemWatcher>
 #    include <QSet>
@@ -64,6 +65,13 @@ public:
 #else
         discoverQrcs(policy_.root());
 #endif
+    }
+
+    // The QML controller must distinguish visual Items from standalone Windows
+    // without relying on newer QML JavaScript type operators (Qt 5.6 support).
+    Q_INVOKABLE bool isPreviewItem(QObject* object) const
+    {
+        return qobject_cast<QQuickItem*>(object) != nullptr;
     }
 
 signals:

@@ -2,6 +2,7 @@ project(test)
 
 # Integration tests use the selected Qt SDK and its rcc, not GoogleTest.
 add_executable(resource_reload_test resource_reload.cpp)
+set_target_properties(resource_reload_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(resource_reload_test PRIVATE ${QT}::Core)
 target_include_directories(resource_reload_test PRIVATE
     "${CMAKE_SOURCE_DIR}/src/QHotReload")
@@ -35,3 +36,10 @@ add_test(NAME cli_paths COMMAND "${CMAKE_COMMAND}"
     "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/cli_paths.cmake")
 set_tests_properties(cli_paths PROPERTIES TIMEOUT 60)
+
+add_executable(preview_geometry_test preview_geometry.cpp)
+set_target_properties(preview_geometry_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(preview_geometry_test PRIVATE ${QT}::Core ${QT}::Gui)
+add_test(NAME preview_geometry COMMAND preview_geometry_test
+    "$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>")
+set_tests_properties(preview_geometry PROPERTIES TIMEOUT 90)
