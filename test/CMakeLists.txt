@@ -46,3 +46,8 @@ target_link_libraries(preview_geometry_test PRIVATE ${QT}::Core ${QT}::Gui)
 add_test(NAME preview_geometry COMMAND preview_geometry_test
     "$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>")
 set_tests_properties(preview_geometry PROPERTIES TIMEOUT 90)
+
+add_test(NAME package_metadata COMMAND "${CMAKE_COMMAND}"
+    "-DCPACK_CONFIG=${CMAKE_BINARY_DIR}/CPackConfig.cmake"
+    "-DBUILD_INFO=${CMAKE_BINARY_DIR}/BUILD-INFO.txt"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/package_metadata.cmake")

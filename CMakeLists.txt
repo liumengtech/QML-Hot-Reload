@@ -16,7 +16,8 @@ include(cmake/BuildInfo.cmake)
 include(cmake/PackUtils.cmake)
 include(cmake/Pack.cmake)
 
-install(FILES "CHANGELOG.md" DESTINATION .)
+install(FILES "CHANGELOG.md" "LICENSE" "THIRD-PARTY-NOTICES.txt" DESTINATION .)
+install(FILES "docs/RELEASE-CHECKLIST.md" DESTINATION docs)
 # Windows packages explicitly install the application target and its Qt
 # runtime. Do not accidentally ship unit-test executables or stale binaries
 # from the build output directory.

@@ -114,30 +114,95 @@ jobs:
         run: |
           $installer = @(Get-ChildItem artifacts -File -Filter '*.exe')
           if ($installer.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
-          $destination = Join-Path $env:RUNNER_TEMP 'qhr-installed'
-          $install = Start-Process -FilePath $installer[0].FullName -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru
-          if (-not $install.WaitForExit(120000)) { $install.Kill(); throw 'NSIS install timed out' }
-          if ($install.ExitCode -ne 0) { throw "NSIS installer failed: $($install.ExitCode)" }
+          $version = ((Get-Content build/BUILD-INFO.txt | Where-Object { $_ -like 'version=*' }) -replace '^version=', '')
+          $stableId = "QHotReload-${{ matrix.qt }}-msvc2019_64"
+          $candidateId = "$stableId-dev"
+          $displayName = "$stableId ($version)"
+          $registryRelative = 'Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          $nsi = (Get-Content artifacts/_CPack_Packages/win64/NSIS64/project.nsi -Raw).Replace("`r`n", "`n")
+          if (-not $nsi.Contains("Name `"$displayName`"") -or
+              -not $nsi.Contains("InstallDir `"`$PROGRAMFILES64\$candidateId`"") -or
+              -not $nsi.Contains("$registryRelative\$candidateId`"") -or
+              $nsi.Contains("$registryRelative\$stableId`"") -or
+              $nsi -notmatch ('Push "DisplayVersion"\s+Push "' + [regex]::Escape($version) + '"')) {
+            throw 'Generated NSIS metadata does not isolate the development candidate'
+          }
+          # An isolated hosted runner may safely hold a fake stable entry. Never
+          # overwrite an existing key; verify candidate install/uninstall keeps
+          # the sentinel registry entries and separate directory intact.
+          # NSIS64 selects a 64-bit install directory, but makensis itself
+          # may still use the 32-bit HKLM registry view.
+          $registry32 = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
+          $stableKeys = @("HKLM:\$registryRelative\$stableId", "HKLM:\$registry32\$stableId", "HKCU:\$registryRelative\$stableId")
+          $candidateKeys = @("HKLM:\$registryRelative\$candidateId", "HKLM:\$registry32\$candidateId", "HKCU:\$registryRelative\$candidateId")
+          $createdKeys = @()
+          $stableDirectory = Join-Path $env:RUNNER_TEMP 'qhr-stable-sentinel'
+          $sentinel = Join-Path $stableDirectory 'keep.txt'
+          if (Test-Path $stableDirectory) { throw 'Unexpected existing stable sentinel directory' }
+          New-Item -ItemType Directory -Path $stableDirectory | Out-Null
+          Set-Content -LiteralPath $sentinel -Value 'stable sentinel'
+          $stableUninstall = "`"$env:SystemRoot\System32\cmd.exe`" /c exit 0"
+          function Assert-StableSentinel {
+            foreach ($key in $createdKeys) {
+              $entry = Get-ItemProperty -LiteralPath $key
+              if ($entry.DisplayVersion -ne '1.1.0-sentinel' -or $entry.InstallLocation -ne $stableDirectory -or
+                  $entry.UninstallString -ne $stableUninstall) {
+                throw "Stable registry sentinel changed: $key"
+              }
+            }
+            if ((Get-Content -LiteralPath $sentinel) -ne 'stable sentinel') {
+              throw 'Stable file sentinel changed'
+            }
+          }
           try {
-            $sdk = (Resolve-Path -LiteralPath $env:QT_ROOT_DIR).Path
-            $sdkBase = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'qhr-qt')).Path
-            if (-not $sdk.StartsWith("$sdkBase\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected SDK path' }
-            $hidden = "$sdk.disabled"
-            Move-Item -LiteralPath $sdk -Destination $hidden
+            foreach ($key in $stableKeys) {
+              if (Test-Path -LiteralPath $key) { throw "Runner already has stable key: $key" }
+              New-Item -Path $key -Force | Out-Null
+              $createdKeys += $key
+              New-ItemProperty -LiteralPath $key -Name DisplayVersion -Value '1.1.0-sentinel' -PropertyType String | Out-Null
+              New-ItemProperty -LiteralPath $key -Name InstallLocation -Value $stableDirectory -PropertyType String | Out-Null
+              New-ItemProperty -LiteralPath $key -Name UninstallString -Value $stableUninstall -PropertyType String | Out-Null
+            }
+            $destination = Join-Path $env:RUNNER_TEMP 'qhr-installed'
+            $install = Start-Process -FilePath $installer[0].FullName -ArgumentList "/S /D=$destination" -WindowStyle Hidden -PassThru
+            if (-not $install.WaitForExit(120000)) { $install.Kill(); throw 'NSIS install timed out' }
+            if ($install.ExitCode -ne 0) { throw "NSIS installer failed: $($install.ExitCode)" }
             try {
-              & ./test/windows_package_smoke.ps1 -PackageDirectory $destination -LogDirectory (Join-Path $PWD 'artifacts/nsis-smoke')
+              Assert-StableSentinel
+              $installed = @($candidateKeys | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ItemProperty -LiteralPath $_ })
+              if ($installed.Count -lt 1 -or
+                  @($installed | Where-Object { $_.DisplayName -ne $displayName -or $_.DisplayVersion -ne $version }).Count -ne 0) {
+                throw 'Candidate registry display identity does not match build metadata'
+              }
+              $sdk = (Resolve-Path -LiteralPath $env:QT_ROOT_DIR).Path
+              $sdkBase = (Resolve-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'qhr-qt')).Path
+              if (-not $sdk.StartsWith("$sdkBase\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected SDK path' }
+              $hidden = "$sdk.disabled"
+              Move-Item -LiteralPath $sdk -Destination $hidden
+              try {
+                & ./test/windows_package_smoke.ps1 -PackageDirectory $destination -LogDirectory (Join-Path $PWD 'artifacts/nsis-smoke')
+              } finally {
+                Move-Item -LiteralPath $hidden -Destination $sdk
+              }
             } finally {
-              Move-Item -LiteralPath $hidden -Destination $sdk
+              $uninstall = Join-Path $destination 'Uninstall.exe'
+              if (-not (Test-Path $uninstall)) { throw 'NSIS uninstaller is missing' }
+              $remove = Start-Process -FilePath $uninstall -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru
+              if (-not $remove.WaitForExit(120000)) { $remove.Kill(); throw 'NSIS uninstall timed out' }
+              if ($remove.ExitCode -ne 0) { throw "NSIS uninstaller failed: $($remove.ExitCode)" }
+              if (Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'QHotReload-*.exe' -ErrorAction SilentlyContinue) {
+                throw 'NSIS uninstaller left application executables installed'
+              }
+              Assert-StableSentinel
+              if ($candidateKeys | Where-Object { Test-Path -LiteralPath $_ }) {
+                throw 'Candidate registry uninstall entry remains'
+              }
             }
           } finally {
-            $uninstall = Join-Path $destination 'Uninstall.exe'
-            if (-not (Test-Path $uninstall)) { throw 'NSIS uninstaller is missing' }
-            $remove = Start-Process -FilePath $uninstall -ArgumentList "/S _?=$destination" -WindowStyle Hidden -PassThru
-            if (-not $remove.WaitForExit(120000)) { $remove.Kill(); throw 'NSIS uninstall timed out' }
-            if ($remove.ExitCode -ne 0) { throw "NSIS uninstaller failed: $($remove.ExitCode)" }
-            if (Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'QHotReload-*.exe' -ErrorAction SilentlyContinue) {
-              throw 'NSIS uninstaller left application executables installed'
+            foreach ($key in $createdKeys) {
+              Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue
             }
+            Remove-Item -LiteralPath $stableDirectory -Recurse -Force
           }
       - name: Generate and verify package SHA256
         if: ${{ always() && steps.zip.outcome == 'success' && steps.setup.outcome == 'success' }}

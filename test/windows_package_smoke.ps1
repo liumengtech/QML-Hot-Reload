@@ -34,7 +34,17 @@ if ((Test-Path -LiteralPath (Join-Path $bin 'resource_reload_test.exe')) -or
     throw 'A unit-test executable must not be shipped in the package'
 }
 
-$info = Join-Path $exe.Directory.Parent.FullName 'BUILD-INFO.txt'
+$packageRoot = $exe.Directory.Parent.FullName
+$sourceRoot = Split-Path -Parent $PSScriptRoot
+foreach ($document in @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'CHANGELOG.md', 'docs/RELEASE-CHECKLIST.md')) {
+    $packaged = Join-Path $packageRoot $document
+    $source = Join-Path $sourceRoot $document
+    if (-not (Test-Path -LiteralPath $packaged)) { throw "Missing candidate document: $document" }
+    if ((Get-FileHash -LiteralPath $packaged).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {
+        throw "Packaged document does not match source: $document"
+    }
+}
+$info = Join-Path $packageRoot 'BUILD-INFO.txt'
 if (-not (Test-Path -LiteralPath $info)) { throw 'Packaged build metadata missing' }
 $expectedBuildInfo = (Get-Content -LiteralPath $info -Raw).Replace("`r`n", "`n").TrimEnd()
 if ($env:GITHUB_SHA -and -not $expectedBuildInfo.Contains("commit=$env:GITHUB_SHA`nsource=clean")) {

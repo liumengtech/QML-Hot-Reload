@@ -42,7 +42,7 @@ QHotReload --version
 
 ### 多目录 QML 模块项目
 
-对于通过 URI 导入的纯 QML 模块，请把包含模块目录的工程根目录作为第二个参数，而不是只监听入口所在目录。根目录同时加入 Qt 的 QML 模块搜索路径，保留其原有搜索路径。例如仓库中的 [named-module 示例](examples/named-module)：
+对于通过 URI 导入的纯 QML 模块，请把包含模块目录的工程根目录作为第二个参数，而不是只监听入口所在目录。根目录同时加入 Qt 的 QML 模块搜索路径：若该规范化目录尚未在列表中，Qt 将其放在搜索路径首位；若已存在则不重复加入、保留原顺序。原有系统和外部路径保留。例如仓库中的 [named-module 示例](examples/named-module)：
 
 ```text
 named-module/
@@ -139,7 +139,7 @@ Windows CI 独立检查两个 Qt 版本，分别生成 ZIP 和 NSIS64 安装包�
 
 ### 候选构建标识与 SHA256 校验
 
-当前开发版本为 `1.3.0-dev`，不是正式发布。Windows CI 的 ZIP/NSIS64 文件名包含版本、Qt、平台/架构、构建配置、12 位提交 SHA 和源码状态（clean/dirty/unknown）。包内 `BUILD-INFO.txt` 记录完整 SHA、Qt 工具链、构建配置，且与程序无界面的 `--version` 输出一致。Linux 和 Windows CI 均校验实际程序的构建身份；未正式发布的 Windows 构建制品可在独立分支 Actions 中审查。
+当前开发版本为 `1.3.0-dev`，不是正式发布。候选 NSIS 安装名称、注册表键和默认目录使用独立的 -dev 标识；此前的开发构建可能仍与历史稳定安装共享安装身份，不建议安装旧候选 EXE。Windows CI 的 ZIP/NSIS64 文件名包含版本、Qt、平台/架构、构建配置、12 位提交 SHA 和源码状态（clean/dirty/unknown）。包内 `BUILD-INFO.txt` 记录完整 SHA、Qt 工具链、构建配置，且与程序无界面的 `--version` 输出一致。Linux 和 Windows CI 均校验实际程序的构建身份；未正式发布的 Windows 构建制品可在独立分支 Actions 中审查。
 
 复现同一构建环境时，先检出目标完整提交，再根据对应 Actions 工作流使用相同平台、Qt SDK、CMake 和构建工具；更换提交或源码后重新运行 CMake configure。Windows CI 将 SDK 下载日志保存到临时目录，避免污染源码身份；打包会排除 Qt SDK 内的编译中间目标文件。也可直接参考上面的 Windows 构建命令。源码压缩包缺少 Git 元数据时标为 unknown，未提交的本地修改标为 dirty。CI 记录的是可追溯的构建身份，并不保证不同机器、不同时刻的压缩包或安装程序能够逐字节相同。
 
@@ -153,3 +153,5 @@ python script/package_checksums.py generate artifacts
 python script/package_checksums.py verify artifacts
 ```
 清单覆盖该目录下的 ZIP、EXE、TGZ（.tar.gz）、DEB 包。文件被篡改、缺失或新增未记录包时验证失败；日志不纳入包清单。SHA256 用于校验完整性，不替代签名或可信下载来源。
+
+正式发布前必须完成 [发布验收清单](docs/RELEASE-CHECKLIST.md)。包包含项目 LICENSE 与已确认的内嵌源码通知；Qt 和其它运行时依赖仍需按实际分发包完整审核。
