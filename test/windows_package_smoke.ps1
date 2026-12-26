@@ -42,8 +42,11 @@ if ($env:GITHUB_SHA -and -not $expectedBuildInfo.Contains("commit=$env:GITHUB_SH
 }
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
 $project = Join-Path $env:RUNNER_TEMP ("qhr smoke " + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $project | Out-Null
-$main = Join-Path $project 'main # %.qml'
+$entryDirectory = Join-Path $project 'ui'
+$moduleDirectory = Join-Path $project 'Demo/Widgets'
+New-Item -ItemType Directory -Path $entryDirectory, $moduleDirectory -Force | Out-Null
+$main = Join-Path $entryDirectory 'main # %.qml'
+$badge = Join-Path $moduleDirectory 'Badge.qml'
 $qrc = Join-Path $project 'resources.qrc'
 $probe = Join-Path $project 'Probe.qml'
 $stdout = Join-Path $LogDirectory 'preview.stdout.log'
@@ -51,12 +54,19 @@ $stderr = Join-Path $LogDirectory 'preview.stderr.log'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllText($qrc, '<RCC><qresource prefix="/smoke"><file>Probe.qml</file></qresource></RCC>', $utf8)
 [IO.File]::WriteAllText($probe, 'import QtQuick 2.5; Item { Component.onCompleted: console.log("packaged_resource") }', $utf8)
+[IO.File]::WriteAllText((Join-Path $moduleDirectory 'qmldir'), "module Demo.Widgets`nBadge 1.0 Badge.qml`n", $utf8)
+function Write-Badge([string] $marker) {
+    [IO.File]::WriteAllText($badge, ('import QtQuick 2.5; Rectangle {{ width: 120; height: 100; Component.onCompleted: console.log("{0}") }}' -f $marker), $utf8)
+}
+Write-Badge 'packaged_module_initial'
 
 function Write-Preview([string] $marker) {
     $source = @"
 import QtQuick 2.5
+import Demo.Widgets 1.0
 Rectangle {
     width: 120; height: 100
+    Badge { anchors.fill: parent }
     Component.onCompleted: {
         console.log("$marker")
         var probe = Qt.createComponent("qrc:/smoke/Probe.qml")
@@ -94,15 +104,18 @@ function Wait-Preview([string] $marker) {
 }
 
 Write-Preview 'packaged_initial'
-$process = Start-Process -FilePath $exe.FullName -ArgumentList ('"{0}" .' -f (Split-Path -Leaf $main)) `
+$process = Start-Process -FilePath $exe.FullName -ArgumentList ('"ui/{0}" .' -f (Split-Path -Leaf $main)) `
     -WorkingDirectory $project -WindowStyle Hidden -RedirectStandardOutput $stdout `
     -RedirectStandardError $stderr -PassThru
 try {
     Wait-Preview 'packaged_initial'
     Wait-Preview 'packaged_resource'
+    Wait-Preview 'packaged_module_initial'
+    Write-Badge 'packaged_module_changed'
+    Wait-Preview 'packaged_module_changed'
     Write-Preview 'packaged_reloaded'
     Wait-Preview 'packaged_reloaded'
-    Write-Host 'Packaged executable loaded QML, compiled its QRC and reloaded after a file edit.'
+    Write-Host 'Packaged executable loaded QML URI modules, compiled its QRC and reloaded module and entry file edits.'
 } finally {
     $process.Refresh()
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }

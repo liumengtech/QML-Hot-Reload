@@ -563,6 +563,10 @@ int main(int argc, char* argv[])
     qDebug() << "";
 
     QQmlApplicationEngine engine;
+    // A project may use URI-based pure QML modules with qmldir files
+    // outside the entry file's own directory. The selected project root
+    // is also an import root, while Qt's normal import paths remain intact.
+    engine.addImportPath(conf.qmlRootPath);
 
     FileWatchListenerImpl fileWatchListener(conf.qmlRootPath, conf.qmlMainFile);
 #ifndef Q_OS_LINUX

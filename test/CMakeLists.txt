@@ -22,7 +22,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME watch_exclusions
         COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/watch_exclusions.sh"
             "$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>")
-    set_tests_properties(linux_hot_reload invalid_save_recovery qrc_dependency_reload watch_exclusions PROPERTIES TIMEOUT 60)
+    add_test(NAME named_module_reload
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/named_module_reload.sh"
+            "$<TARGET_FILE:QHotReload-${QT_VERSION}-${QT_TOOLCHAIN_NAME}>")
+    set_tests_properties(linux_hot_reload invalid_save_recovery qrc_dependency_reload watch_exclusions named_module_reload PROPERTIES TIMEOUT 60)
 endif()
 
 add_test(NAME build_info COMMAND "${CMAKE_COMMAND}"

@@ -40,6 +40,25 @@ QHotReload --version
 
 预览工具支持 QML/Qt 运行时模块与 QRC；若项目依赖自定义 C++ 注入的上下文对象或没有安装的第三方 QML 插件，需另行提供对应依赖，并非直接运行原项目的完整 C++ 业务逻辑。
 
+### 多目录 QML 模块项目
+
+对于通过 URI 导入的纯 QML 模块，请把包含模块目录的工程根目录作为第二个参数，而不是只监听入口所在目录。根目录同时加入 Qt 的 QML 模块搜索路径，保留其原有搜索路径。例如仓库中的 [named-module 示例](examples/named-module)：
+
+```text
+named-module/
+  ui/main.qml                    # import Demo.Widgets 1.0
+  Demo/Widgets/qmldir            # module Demo.Widgets; Badge 1.0 Badge.qml
+  Demo/Widgets/Badge.qml
+```
+
+Linux 从仓库根目录运行：
+
+```bash
+./build/QHotReload/QHotReload-* examples/named-module/ui/main.qml examples/named-module
+```
+
+修改 `Badge.qml` 保存即可刷新，即使没有修改入口。纯 QML 组件的错误保存也保留上次可用画面，修复后继续更新。其他独立导入目录可由 Qt 支持的外部导入路径环境变量配置，但不在项目根目录中的普通文件不保证自动监听；更换模块 URI、`qmldir` 的注册结构或原生 C++ 插件时，建议重新启动预览，不能保证运行时重新注册类型。
+
 ## 常见问题
 
 - 在开发过程中，主屏幕用于编写代码，如何将 QML 界面的预览显示在第二块屏幕上？
@@ -77,6 +96,7 @@ ctest --test-dir build --output-on-failure
 
 `resource_reload` 检查同名 QRC 在不同目录独立注册、路径包含空格、编译失败时保留上一个可用资源、成功更新及删除清理。
 `linux_hot_reload` 检查同一进程内入口文件、子目录和原子保存后的刷新。
+`named_module_reload` 验证有显式项目根的多层 URI 模块直接加载、组件更新、错误保存保留旧画面及修正恢复；Windows 包冒烟检查同样的 URI 模块初次加载与组件编辑。
 `invalid_save_recovery` 验证启动时 QML 无效不退出、编辑错误时保留最后一个有效的 Item 或 Window，修复后自动切换且释放旧对象。
 
 编辑过程中遇到语法错误，控制台会输出原始 QML 诊断以及是否保留上次预览；不必重启程序，修复后保存即可继续。
